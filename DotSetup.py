@@ -25,6 +25,7 @@ import datetime
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -49,7 +50,19 @@ class UserData:
     user: str
     company: str
     email: str
-    vim: str
+    editor: str
+
+
+# user.env keys for each UserData field. user.env lives in the dotfiles root and is
+# plain shell syntax, so bash/zsh can `source` it, Python can parse it with
+# read_user_env(), and vim/vimrc reads it into g:dot_user.
+USER_ENV_KEYS: Dict[str, str] = {
+    "name": "DOT_USER_NAME",
+    "user": "DOT_USER_USER",
+    "company": "DOT_USER_COMPANY",
+    "email": "DOT_USER_EMAIL",
+    "editor": "DOT_USER_EDITOR",
+}
 
 
 @dataclass
@@ -100,7 +113,8 @@ SETTINGS: Dict[str, Any] = {
         "tmux": "3.0",
         "ssh": "9.6",  # 9.6p1
         "gpg": "2.4.4",
-        "shell": "5.2.1",  # 5.2.21(1)-release
+        "shell": "5.2.1",  # bash: 5.2.21(1)-release (used for any shell not listed)
+        "zsh": "5.8",
     },
 }
 
@@ -496,8 +510,15 @@ def display_system_data() -> None:
             f"{Colors.YELLOW} ! Expected {SYSTEM.script_dir}{Colors.RESET}"
         )
 
+    saved_user = read_user_env()
+    if saved_user.get("name"):
+        user_line = f"User     :  {saved_user['name']}" + (f" <{saved_user['email']}>" if saved_user.get("email") else "")
+    else:
+        user_line = f"User     :  {Colors.YELLOW}not set (./DotSetup --install){Colors.RESET}"
+
     lines.extend([
         "\x01 LOCATIONS",
+        user_line,
         f"Home     :  {str(SYSTEM.home)}",
         f"Dotfiles :  {str(SYSTEM.script_dir)}",
         f"Backup   :  {SETTINGS['backup_path']}",
@@ -508,7 +529,12 @@ def display_system_data() -> None:
     lines.extend([
         "\x01 VERSIONS",
         f"Shell Name:  {SYSTEM.shell}",
-        version_line("shell   ", SYSTEM.version["shell"], SETTINGS["recommended"]["shell"], v_pad=6),
+        version_line(
+            "shell   ",
+            SYSTEM.version["shell"],
+            SETTINGS["recommended"].get(SYSTEM.shell or "", SETTINGS["recommended"]["shell"]),
+            v_pad=6,
+        ),
         version_line("Vim     ", SYSTEM.version["vim"], SETTINGS["recommended"]["vim"], v_pad=6),
         version_line("NeoVim  ", SYSTEM.version["nvim"], SETTINGS["recommended"]["nvim"], v_pad=6),
         version_line("Tmux    ", SYSTEM.version["tmux"], SETTINGS["recommended"]["tmux"], v_pad=6),
@@ -589,35 +615,91 @@ def ask_user_data() -> UserData:
         user=user["user"],
         company=user["company"],
         email=user["email"],
-        vim=user["vim"],
+        editor=user["vim"],
     )
 
 
-def create_user_vim(user: Optional[UserData]) -> None:
-    """
-    Generate vim/user.vim with user-specific vim variables.
+def user_env_path() -> Path:
+    return SYSTEM.script_dir / "user.env"
 
-    Creates variables: g:_NAME_, g:_USER_, g:_COMPANY_, g:_EMAIL_, g:_VIM_
-    These can be used in vim configuration for personalization.
+
+def read_user_env(path: Optional[Path] = None) -> Dict[str, str]:
+    """
+    Read user.env into {field: value} (fields as in UserData). Missing file -> {}.
+
+    Other Python scripts can do the same with:
+        shlex.split(line.split("=", 1)[1])[0]   for each DOT_USER_*= line
+    """
+    path = path or user_env_path()
+    values: Dict[str, str] = {}
+    if not path.is_file():
+        return values
+    fields = {v: k for k, v in USER_ENV_KEYS.items()}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        key, sep, raw = line.partition("=")
+        if not sep or key.strip() not in fields:
+            continue
+        try:
+            parts = shlex.split(raw, comments=True)
+        except ValueError:
+            continue
+        values[fields[key.strip()]] = parts[0] if parts else ""
+    return values
+
+
+def read_legacy_user_vim() -> Dict[str, str]:
+    """Read the old vim/user.vim (let g:_NAME_ = '...') format, for migration."""
+    path = SYSTEM.script_dir / "vim" / "user.vim"
+    names = {"_NAME_": "name", "_USER_": "user", "_COMPANY_": "company", "_EMAIL_": "email", "_VIM_": "editor"}
+    values: Dict[str, str] = {}
+    if not path.is_file():
+        return values
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"\s*let\s+g:(\w+)\s*=\s*'(.*)'\s*$", line)
+        if m and m.group(1) in names:
+            values[names[m.group(1)]] = m.group(2).replace("''", "'")
+    return values
+
+
+def write_user_env(values: Dict[str, str]) -> None:
+    def sh_quote(value: str) -> str:
+        # Always single-quote (simple for every reader); ' becomes '\''
+        return "'" + value.replace("'", "'\\''") + "'"
+
+    lines = [
+        "# User information collected by DotSetup.py (--install). Shell syntax:",
+        "#   bash/zsh: source it (shell/autorun.sh exports DOT_USER_* for every shell)",
+        "#   Python:   DotSetup.read_user_env(), or shlex.split() each value",
+        "#   Vim:      g:dot_user (see vim/vimrc)",
+    ]
+    for field, key in USER_ENV_KEYS.items():
+        lines.append(f"{key}={sh_quote(values.get(field, ''))}")
+    user_env_path().write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def create_user_env(user: Optional[UserData]) -> None:
+    """
+    Write user.env with the collected user information.
+
+    Without new user data (--skip-user) an existing user.env is kept; if there is
+    none, an old vim/user.vim is migrated to user.env and removed (it was backed up).
 
     Args:
-        user: User data dictionary, or None to skip creation
+        user: User data, or None to keep/migrate existing data
     """
-    if not user:
+    if user:
+        print("Creating user.env")
+        write_user_env({field: getattr(user, field) for field in USER_ENV_KEYS})
         return
-    print("Creating user.vim")
 
-    def vim_str(value: str) -> str:
-        # Vim single-quoted strings escape ' by doubling it (e.g. O'Brien)
-        return "'" + value.replace("'", "''") + "'"
+    if user_env_path().is_file():
+        return
 
-    vim_user_path = SYSTEM.script_dir / "vim" / "user.vim"
-    with open(vim_user_path, "w") as f:
-        f.write(f"let g:_NAME_    = {vim_str(user.name)}\n")
-        f.write(f"let g:_USER_    = {vim_str(user.user)}\n")
-        f.write(f"let g:_COMPANY_ = {vim_str(user.company)}\n")
-        f.write(f"let g:_EMAIL_   = {vim_str(user.email)}\n")
-        f.write(f"let g:_VIM_     = {vim_str(user.vim)}\n")
+    legacy = read_legacy_user_vim()
+    if legacy:
+        print("Migrating vim/user.vim -> user.env")
+        write_user_env(legacy)
+        (SYSTEM.script_dir / "vim" / "user.vim").unlink()
 
 
 def create_user_git(user: Optional[UserData]) -> None:
@@ -637,11 +719,12 @@ def create_user_git(user: Optional[UserData]) -> None:
     # Without new user data (--skip-user), keep the identity already in the file;
     # otherwise regenerating it would wipe user.name/user.email/core.editor.
     if user:
-        name, email, editor = user.name, user.email, user.vim
+        name, email, editor = user.name, user.email, user.editor
     else:
-        name = git_config_get(git_config_path, "user.name")
-        email = git_config_get(git_config_path, "user.email")
-        editor = git_config_get(git_config_path, "core.editor")
+        saved = read_user_env()
+        name = git_config_get(git_config_path, "user.name") or saved.get("name")
+        email = git_config_get(git_config_path, "user.email") or saved.get("email")
+        editor = git_config_get(git_config_path, "core.editor") or saved.get("editor")
 
     git_config_path.parent.mkdir(parents=True, exist_ok=True)
     with open(git_config_path, "w", encoding="utf-8") as f:
@@ -1067,7 +1150,8 @@ def backup_all() -> None:
     # List of files and directories to backup
     files_to_backup = [
         # Dotfiles directory configs
-        dot_files / "vim" / "user.vim",
+        dot_files / "user.env",
+        dot_files / "vim" / "user.vim",  # legacy, migrated to user.env
         dot_files / "git" / "gitconfig",
         # Home directory configs
         home / ".vim",
@@ -1200,6 +1284,7 @@ def restore(backup_index: Optional[int] = None) -> None:
 
     # Map backup filenames to their original locations
     restore_map = {
+        "user.env": dot_files / "user.env",
         "user.vim": dot_files / "vim" / "user.vim",
         "gitconfig": dot_files / "git" / "gitconfig",
         ".vim": home / ".vim",
@@ -1257,7 +1342,7 @@ def install(skipUser: bool = False) -> None:
     1. Ensure ~/dotfiles symlink is correctly set up
     2. Collect user information (unless skipUser=True)
     3. Backup existing configurations
-    4. Create user-specific vim and git configs
+    4. Create user.env (user information) and git config
     5. Link/update ~/.gitconfig
     6. Create required directories
     7. Configure SSH connection multiplexing
@@ -1275,8 +1360,8 @@ def install(skipUser: bool = False) -> None:
     if not skipUser:
         user = ask_user_data()
 
-    backup_all()  # Create complete backup before making any changes (incl. user.vim/gitconfig)
-    create_user_vim(user)
+    backup_all()  # Create complete backup before making any changes (incl. user.env/gitconfig)
+    create_user_env(user)
     create_user_git(user)
     link_user_git(user)
     create_folders()

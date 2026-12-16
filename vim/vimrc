@@ -59,6 +59,29 @@ let g:Jvim#vimstatus#enable    = 1 " Enable vimstatus status line
 
 
 "=================================================================
+" User information {
+"=================================================================
+" g:dot_user = {'name':, 'user':, 'company':, 'email':, 'editor':} from
+" $DOT_FILES/user.env (written by DotSetup.py --install) for plugins/templates
+function! s:LoadDotUser() abort
+    let l:file = (empty($DOT_FILES) ? fnamemodify(s:path, ':h') : $DOT_FILES) . '/user.env'
+    let g:dot_user = {}
+    if !filereadable(l:file)
+        return
+    endif
+    for l:line in readfile(l:file)
+        let l:m = matchlist(l:line, '^DOT_USER_\(\w\+\)=''\(.*\)''$')
+        if !empty(l:m)
+            " Values are single-quoted shell strings: ' is written as '\''
+            let g:dot_user[tolower(l:m[1])] = substitute(l:m[2], "'\\\\''", "'", 'g')
+        endif
+    endfor
+endfunction
+call s:LoadDotUser()
+"} ===
+
+
+"=================================================================
 " Gnome-Terminal ONLY {
 "=================================================================
 execute 'source ' . s:path . '/' . 'gnometerm.vim'

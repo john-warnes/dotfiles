@@ -1,5 +1,6 @@
 .*.swp
 vim/user.vim
+user.env
 vim/.netrwhist
 vim/undo
 vim/view
