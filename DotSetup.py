@@ -31,7 +31,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 try:
     from packaging.version import InvalidVersion
@@ -273,17 +273,19 @@ def safe_symlink(src: Union[str, Path], dest: Union[str, Path]) -> None:
     dest_path.symlink_to(src_path)
 
 
-def backup_file(file_path: Union[str, Path], backup_dir: Path) -> bool:
+def backup_file(file_path: Union[str, Path], backup_dir: Path, name: Optional[str] = None) -> bool:
     """
     Backup a file or directory to the backup session directory before modifying it.
     Returns True if backup was created, False otherwise.
+
+    Args:
+        name: file name inside backup_dir (default: the source's own name)
     """
     source = Path(file_path).expanduser()
     if not source.exists() and not source.is_symlink():
         return False
 
-    # Use the original filename in the backup directory
-    backup_path = backup_dir / source.name
+    backup_path = backup_dir / (name or source.name)
 
     try:
         if source.is_symlink():
@@ -292,7 +294,7 @@ def backup_file(file_path: Union[str, Path], backup_dir: Path) -> bool:
             backup_path.symlink_to(os.readlink(source))
             print(f" Backed up symlink: {source} -> {backup_path}")
         elif source.is_dir():
-            shutil.copytree(source, backup_path)
+            shutil.copytree(source, backup_path, symlinks=True)
             print(f" Backed up directory: {source} -> {backup_path}")
         else:
             shutil.copy2(source, backup_path)
@@ -884,7 +886,14 @@ def create_folders() -> None:
         print(f"Created {nvim_dir}")
 
     # SSH controlmasters directory for SSH connection multiplexing
-    ssh_control_dir = (SYSTEM.home / ".ssh" / "controlmasters").expanduser()
+    ssh_dir = SYSTEM.home / ".ssh"
+    if not ssh_dir.exists():
+        # Create it here (not as a parent of controlmasters) so it gets mode 700
+        ssh_dir.mkdir(mode=0o700)
+        ssh_dir.chmod(0o700)  # mkdir's mode is reduced by the umask
+        print(f"Created {ssh_dir} with mode 700")
+
+    ssh_control_dir = ssh_dir / "controlmasters"
     if not ssh_control_dir.exists():
         ssh_control_dir.mkdir(parents=True, exist_ok=True)
         ssh_control_dir.chmod(0o700)  # Secure permissions
@@ -1198,60 +1207,120 @@ def export_dot_files() -> None:
         print(" Appending to '~/.bashrc' and '~/.zshrc'")
 
         # ~/.bashrc for bash (if it exists)
+        # Create the rc file of the login shell if missing (e.g. a minimal
+        # account without /etc/skel files); only edit the other one if it exists
+        login_shell = os.environ.get("SHELL", "")
         bashrc_path = SYSTEM.home / ".bashrc"
-        if bashrc_path.is_file():
+        if bashrc_path.is_file() or bashrc_path.is_symlink() or login_shell.endswith("bash"):
             safe_append(bashrc_path, exportLines)
 
         # ~/.zshrc for zsh (if it exists or user uses zsh)
         zshrc_path = SYSTEM.home / ".zshrc"
-        if zshrc_path.is_file() or zshrc_path.is_symlink() or os.environ.get("SHELL", "").endswith("zsh"):
+        if zshrc_path.is_file() or zshrc_path.is_symlink() or login_shell.endswith("zsh"):
             safe_append(zshrc_path, exportLines)
 
 
-def backup_all() -> None:
+MANIFEST_NAME = "MANIFEST.txt"
+
+
+def managed_files() -> List[Tuple[str, Path]]:
     """
-    Create a backup of all dotfiles and system configurations without making any changes
+    Every file or link the installer may create or change, as (backup name, path).
+
+    backup_all() and restore() both use this table, so a new file the installer
+    touches only needs adding here. Backup names must stay stable: older backups
+    are restored by name.
     """
-    # Create timestamped backup directory
-    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    home = SYSTEM.home
+    dot_files = SYSTEM.script_dir
+    return [
+        # Dotfiles directory configs
+        ("user.env", dot_files / "user.env"),
+        ("user.vim", dot_files / "vim" / "user.vim"),  # legacy, migrated to user.env
+        ("gitconfig", dot_files / "git" / "gitconfig"),
+        # ~/dotfiles (only when it is a symlink; never the dotfiles directory itself)
+        ("dotfiles", home / "dotfiles"),
+        # Home directory configs
+        (".vim", home / ".vim"),
+        (".vimrc", home / ".vimrc"),
+        (".tmux.conf", home / ".tmux.conf"),
+        (".gitconfig", home / ".gitconfig"),
+        ("init.vim", home / ".config" / "nvim" / "init.vim"),
+        ("ssh_config", home / ".ssh" / "config"),
+        # Shell RC files
+        (".bashrc", home / ".bashrc"),
+        (".bash_profile", home / ".bash_profile"),
+        (".zshrc", home / ".zshrc"),
+    ]
+
+
+def new_backup_dir() -> Path:
+    """Create a private, uniquely named backup directory (YYYYMMDD_HHMMSS[_N])."""
     backup_base = Path(SETTINGS["backup_path"]).expanduser()
-    backup_dir = backup_base / timestamp
-    backup_dir.mkdir(parents=True, exist_ok=True)
+    backup_base.mkdir(parents=True, exist_ok=True)
+    backup_base.chmod(0o700)  # backups include ~/.ssh/config
+
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_dir = backup_base / stamp
+    n = 1
+    # Never reuse a directory: a same-second --backup then --restore would
+    # otherwise overwrite the backup that is about to be restored
+    while backup_dir.exists():
+        backup_dir = backup_base / f"{stamp}_{n}"
+        n += 1
+    backup_dir.mkdir(mode=0o700)
+    return backup_dir
+
+
+def backup_all() -> Path:
+    """
+    Create a backup of all managed files without making any changes.
+
+    Writes MANIFEST.txt recording, for every managed path, whether it was saved,
+    absent (so restore can remove it again) or skipped.
+
+    Returns:
+        The new backup directory
+    """
+    backup_dir = new_backup_dir()
 
     print()
     box_draw("Creating Backup")
     print(f"\nBackup directory: {backup_dir}\n")
 
-    home = SYSTEM.home
-    dot_files = SYSTEM.script_dir
-
-    # List of files and directories to backup
-    files_to_backup = [
-        # Dotfiles directory configs
-        dot_files / "user.env",
-        dot_files / "vim" / "user.vim",  # legacy, migrated to user.env
-        dot_files / "git" / "gitconfig",
-        # Home directory configs
-        home / ".vim",
-        home / ".vimrc",
-        home / ".tmux.conf",
-        home / ".gitconfig",
-        home / ".config" / "nvim" / "init.vim",
-        # Shell RC files
-        home / ".bashrc",
-        home / ".bash_profile",
-        home / ".zshrc",
-    ]
-
+    manifest = ["# DotSetup backup manifest: <saved|absent|skipped> <name> <path>"]
     backed_up_count = 0
-    for file_path in files_to_backup:
-        fp = Path(file_path).expanduser()
-        if fp.exists() or fp.is_symlink():
-            if backup_file(fp, backup_dir):
-                backed_up_count += 1
+    for name, path in managed_files():
+        if not path.exists() and not path.is_symlink():
+            manifest.append(f"absent {name} {path}")
+            continue
+        if name == "dotfiles" and not path.is_symlink():
+            # The real dotfiles directory: never copy (or later delete) it
+            manifest.append(f"skipped {name} {path}")
+            continue
+        if backup_file(path, backup_dir, name):
+            backed_up_count += 1
+            manifest.append(f"saved {name} {path}")
+        else:
+            manifest.append(f"skipped {name} {path}")
+
+    (backup_dir / MANIFEST_NAME).write_text("\n".join(manifest) + "\n", encoding="utf-8")
 
     print(f"\nBackup complete! {backed_up_count} file(s)/directory(ies) backed up.")
     print(f"Backup location: {backup_dir}\n")
+    return backup_dir
+
+
+def read_manifest(backup_dir: Path) -> Dict[str, str]:
+    """{backup name: state} from a backup's MANIFEST.txt ({} for older backups)."""
+    states: Dict[str, str] = {}
+    manifest = backup_dir / MANIFEST_NAME
+    if manifest.is_file():
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            parts = line.split(" ", 2)
+            if len(parts) == 3 and not line.startswith("#"):
+                states[parts[1]] = parts[0]
+    return states
 
 
 def list_backups() -> list[Path]:
@@ -1267,7 +1336,7 @@ def list_backups() -> list[Path]:
     if not backup_base.exists():
         return []
 
-    # Get all directories that match timestamp format YYYYMMDD_HHMMSS
+    # Get all directories that match timestamp format YYYYMMDD_HHMMSS[_N]
     backups = [d for d in backup_base.iterdir() if d.is_dir() and d.name.replace("_", "").isdigit()]
     # Sort by name (which is timestamp) - oldest first
     backups.sort()
@@ -1294,13 +1363,13 @@ def display_backups() -> None:
         timestamp = backup_dir.name
         # Parse timestamp for human-readable format
         try:
-            dt = datetime.datetime.strptime(timestamp, "%Y%m%d_%H%M%S")
-            formatted = dt.strftime("%B %d, %Y at %I:%M:%S %p")
+            dt = datetime.datetime.strptime(timestamp[:15], "%Y%m%d_%H%M%S")
+            formatted = dt.strftime("%B %d, %Y at %I:%M:%S %p") + (f" ({timestamp[16:]})" if len(timestamp) > 15 else "")
         except ValueError:
             formatted = timestamp
 
         # Count files in backup
-        file_count = sum(1 for _ in backup_dir.iterdir())
+        file_count = sum(1 for f in backup_dir.iterdir() if f.name != MANIFEST_NAME)
         lines.append(f"{i}: {formatted} ({file_count} items)")
 
     # Footer section
@@ -1344,82 +1413,73 @@ def restore(backup_index: Optional[int] = None) -> None:
     if backup_index < 1 or backup_index > len(backups):
         print(f"\nError: Invalid backup index {backup_index}.")
         print(f"Available backups: 1 to {len(backups)}\n")
-        return
+        sys.exit(1)
 
     # Get the selected backup (1-indexed)
     backup_dir = backups[backup_index - 1]
 
     # Create a backup of current state before restoring
     print("\nCreating backup of current state before restoring...")
-    backup_all()
+    safety_backup = backup_all()
 
     print()
     box_draw("Restoring Backup", title="Restore")
     print(f"\nRestoring from: {backup_dir}\n")
 
-    home = SYSTEM.home
-    dot_files = SYSTEM.script_dir
-
-    # Map backup filenames to their original locations
-    restore_map = {
-        "user.env": dot_files / "user.env",
-        "user.vim": dot_files / "vim" / "user.vim",
-        "gitconfig": dot_files / "git" / "gitconfig",
-        ".vim": home / ".vim",
-        ".vimrc": home / ".vimrc",
-        ".tmux.conf": home / ".tmux.conf",
-        ".gitconfig": home / ".gitconfig",
-        "init.vim": home / ".config" / "nvim" / "init.vim",
-        ".bashrc": home / ".bashrc",
-        ".bash_profile": home / ".bash_profile",
-        ".zshrc": home / ".zshrc",
-    }
-
+    states = read_manifest(backup_dir)
     restored_count = 0
-    for backup_name, dest_path in restore_map.items():
+    removed_count = 0
+    for backup_name, dest in managed_files():
         backup_file_path = backup_dir / backup_name
-        if not backup_file_path.exists() and not backup_file_path.is_symlink():
+        saved = backup_file_path.exists() or backup_file_path.is_symlink()
+
+        if backup_name == "dotfiles" and dest.exists() and not dest.is_symlink():
+            continue  # never replace the real dotfiles directory
+
+        if not saved:
+            # Created after the backup (e.g. by an install): remove it again so the
+            # result matches the backup. Only files and links, never directories;
+            # older backups without a manifest are left alone.
+            if states.get(backup_name) == "absent" and (dest.is_symlink() or dest.is_file()):
+                dest.unlink()
+                removed_count += 1
+                print(f" Removed (not present in backup): {dest}")
             continue
 
-        dest = Path(dest_path)
-
         # Remove existing file/link/directory at destination
-        if dest.exists() or dest.is_symlink():
-            if dest.is_symlink():
-                dest.unlink()
-            elif dest.is_dir():
-                shutil.rmtree(dest)
-            else:
-                dest.unlink()
+        if dest.is_symlink() or dest.is_file():
+            dest.unlink()
+        elif dest.is_dir():
+            shutil.rmtree(dest)
 
         # Restore from backup
         try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
             if backup_file_path.is_symlink():
-                dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.symlink_to(os.readlink(backup_file_path))
                 print(f" Restored symlink: {dest}")
             elif backup_file_path.is_dir():
-                shutil.copytree(backup_file_path, dest)
+                shutil.copytree(backup_file_path, dest, symlinks=True)
                 print(f" Restored directory: {dest}")
             else:
-                dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(backup_file_path, dest)
                 print(f" Restored file: {dest}")
             restored_count += 1
         except Exception as e:
             print(f" Warning: Failed to restore {dest}: {e}")
 
-    print(f"\nRestore complete! {restored_count} file(s)/directory(ies) restored.\n")
+    print(f"\nRestore complete! {restored_count} restored, {removed_count} removed.")
+    print(f"The state before this restore was saved in: {safety_backup}\n")
 
 
-def install(skipUser: bool = False) -> None:
+def install(skipUser: bool = False, skip_plugins: bool = False) -> None:
     """
     Execute the full dotfiles installation workflow.
 
     Steps:
-    1. Ensure ~/dotfiles symlink is correctly set up
-    2. Collect user information (unless skipUser=True)
-    3. Backup existing configurations
+    1. Collect user information (unless skipUser=True)
+    2. Backup existing configurations (before anything is changed)
+    3. Ensure ~/dotfiles symlink is correctly set up
     4. Create user.env (user information) and git config
     5. Link/update ~/.gitconfig
     6. Create required directories
@@ -1432,22 +1492,24 @@ def install(skipUser: bool = False) -> None:
     Args:
         skipUser: If True, skip user data collection and use existing configs
     """
-    # Ensure ~/dotfiles points to the script directory
-    ensure_dotfiles_symlink()
-
     user = None
     if not skipUser:
         user = ask_user_data()
 
-    backup_all()  # Create complete backup before making any changes (incl. user.env/gitconfig)
+    # Complete backup before making any change (so --restore can undo all of it)
+    backup_all()
+
+    # Ensure ~/dotfiles points to the script directory
+    ensure_dotfiles_symlink()
     create_user_env(user)
     create_user_git(user)
     link_user_git(user)
     create_folders()
     configure_ssh_multiplexing()
-    install_minpac()
+    if not skip_plugins:
+        install_minpac()
     create_sys_links()
-    plugins_ok = install_plugins()
+    plugins_ok = skip_plugins or install_plugins()
     export_dot_files()
 
     steps = []
@@ -1519,6 +1581,14 @@ def main() -> None:
         dest="skipUser",
     )
 
+    parser.add_argument(
+        "--skip-plugins",
+        help="Install without cloning minpac or installing vim plugins (offline/tests)",
+        action="store_true",
+        default=False,
+        dest="skipPlugins",
+    )
+
     # Parse the given args
     args = parser.parse_args()
 
@@ -1547,7 +1617,7 @@ def main() -> None:
     elif args.install or args.skipUser:
         # Checked last so `--backup --skip-user` etc. does not trigger an install
         display_system_data()
-        install(skipUser=args.skipUser)
+        install(skipUser=args.skipUser, skip_plugins=args.skipPlugins)
 
 
 if __name__ == "__main__":
