@@ -5,6 +5,40 @@ All notable changes to the DotSetup project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.5.0] - 2026-12-16
+
+### Added
+- Test suite in `tests/` (stdlib `unittest`, ~100 tests): backup/restore, install,
+  `--status`, the venv wrapper, Vim, Neovim, tmux, bash, zsh, ssh, git and the gpg
+  lock/unlock scripts. Every test runs in a temporary HOME with a copy of the repository.
+  `tests/run.sh` runs it locally (Linux, macOS); `tests/docker/run.sh` runs it in Ubuntu
+  18.04-24.04, Debian, Fedora, Arch, Alpine and bash 3.2 containers
+- Backups also save `~/.ssh/config` and the `~/dotfiles` link
+- `MANIFEST.txt` in each backup: restore removes files and links that did not exist at
+  backup time, so restoring the backup an install made undoes the whole install
+- `--skip-plugins`: install without cloning minpac or downloading plugins
+
+### Changed
+- Backup and restore use one list (`managed_files()`), so they cannot drift apart
+- Backup directories are mode 700 and never reused (`_N` suffix within the same second)
+- `--install` backs up before creating the `~/dotfiles` link (restore can remove it)
+- `--restore` prints where the pre-restore state was saved; an invalid backup number
+  exits with status 1
+- Linux: `~/.bashrc` is created when bash is the login shell and it is missing (like
+  `~/.zshrc` for zsh), so a minimal account still gets the shell setup
+- bash: flutter completion is generated once into `~/.cache/dotfiles/` instead of
+  running flutter in every new shell
+
+### Fixed
+- A restore could not remove anything the install had created (`~/.ssh/config`,
+  `~/.config/nvim/init.vim`, `~/.vimrc`... stayed)
+- Restoring a backup containing a real `~/.vim` directory copied the targets of links
+  inside it instead of the links
+- A fresh install created `~/.ssh` with mode 755 instead of 700
+- bash: flutter's first-run/upgrade banner was evaluated as shell code ("command not
+  found" and syntax errors in a new shell)
+- Shell: git prompt on Alpine Linux (`/usr/share/git-core/git-prompt.sh`)
+
 ## [4.4.0] - 2026-12-16
 
 ### Added

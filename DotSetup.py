@@ -3,7 +3,7 @@
 # =rev=======================================================================
 #  File:      DotSetup.py
 #  Brief:     Install Dot files
-#  Version:   4.4.0
+#  Version:   4.5.0
 #
 #  Author:    John Warnes
 #  Created:   2018 January 04, Thursday
@@ -103,7 +103,7 @@ SYSTEM: SystemData = SystemData(
 
 SETTINGS: Dict[str, Any] = {
     # DotSetup Script Version
-    "version": "4.4.0",
+    "version": "4.5.0",
     # Directories
     # Note: the dotfiles directory is wherever this script lives (SYSTEM.script_dir);
     # that path is what gets exported as DOT_FILES.

@@ -17,18 +17,18 @@ This is a cross-platform dotfiles management system for Linux and macOS, written
 
 ### Installation Flow
 1. `collect_system_data()` - Detect OS, shell, installed tool versions
-2. `ensure_dotfiles_symlink()` - Make `~/dotfiles` point at the script directory
-3. `ask_user_data()` - Collect name, email, company (unless `--skip-user`)
-4. `backup_all()` - Create timestamped backup in `backup/YYYYMMDD_HHMMSS/` (symlinks are saved as symlinks)
+2. `ask_user_data()` - Collect name, email, company (unless `--skip-user`)
+3. `backup_all()` - Back up every path in `managed_files()` to `backup/YYYYMMDD_HHMMSS/` BEFORE any change (symlinks saved as symlinks, MANIFEST.txt records absent files)
+4. `ensure_dotfiles_symlink()` - Make `~/dotfiles` point at the script directory
 5. `create_user_env()` - Write `user.env` (`--install`), keep it (`--skip-user`), or migrate a legacy `vim/user.vim`
 6. `create_user_git()` - Regenerate `git/gitconfig` (keeps existing name/email/editor with `--skip-user`)
 7. `link_user_git()` - Link `~/.gitconfig`, or update a user's own `~/.gitconfig` in place via `git config`
-8. `create_folders()` - Ensure `~/.config/nvim/`, `~/.ssh/controlmasters/` exist
+8. `create_folders()` - Ensure `~/.config/nvim/`, `~/.ssh` (700), `~/.ssh/controlmasters/` (700) exist
 9. `configure_ssh_multiplexing()` - Prepend missing ControlMaster/ControlPath/ControlPersist to `~/.ssh/config`
-10. `install_minpac()` - Clone minpac plugin manager to `vim/pack/minpac/opt/minpac`
+10. `install_minpac()` - Clone minpac plugin manager to `vim/pack/minpac/opt/minpac` (skipped with `--skip-plugins`)
 11. `create_sys_links()` - Create symlinks: `~/dotfiles/vim → ~/.vim`, `vim/vimrc → ~/.vimrc`, etc.
 12. `install_plugins()` - Headless `minpac#update()` in Vim (`-es`, waits for the `do` callback because Ex mode exits at end of input), falling back to `nvim --headless`; returns False if the user must run `:PackUpdate`
-13. `export_dot_files()` - Add `export DOT_FILES=<script dir>` to `~/.bashrc`/`~/.zshrc`
+13. `export_dot_files()` - Add `export DOT_FILES=<script dir>` to the rc files: Linux `~/.bashrc`/`~/.zshrc` (an existing one, or created for the login shell in `$SHELL`); macOS `~/.bash_profile` + `~/.zshrc`
 
 ### Critical Symlinks Created
 ```
@@ -79,10 +79,12 @@ This is a cross-platform dotfiles management system for Linux and macOS, written
 - The shell row uses the running login shell's entry (`bash` or `zsh`)
 
 ### Backup System
-- **Location**: `~/dotfiles/backup/YYYYMMDD_HHMMSS/`
-- **Auto-backup**: Before install and restore operations
-- **Contents**: gitconfig, init.vim, user.vim, .bashrc, .zshrc, etc.
-- **Restore safety**: Creates backup before restoring (prevent data loss)
+- **Single list**: `managed_files()` returns `(backup name, path)` for every file/link the installer may create or change; `backup_all()` and `restore()` both use it. Backup names are stable (old backups are restored by name)
+- **Location**: `backup/YYYYMMDD_HHMMSS[_N]/` in the dotfiles directory, mode 700 (contains `~/.ssh/config`); a new directory every time (`_N` suffix within the same second)
+- **MANIFEST.txt**: `saved|absent|skipped <name> <path>` per managed path. Restore removes files/links that were `absent` (created later, e.g. by the install), never directories; backups without a manifest (DotSetup < 4.5) only restore what they contain
+- **Never touched**: the real dotfiles directory when `~/dotfiles` is not a link (`skipped`); `vim/pack`
+- **Order**: `install()` backs up before `ensure_dotfiles_symlink()` and any write, so restoring the backup an install made undoes all of it
+- **Restore safety**: `restore()` makes a backup of the current state first (prints its path); an invalid index exits 1 without changes
 
 ### User-Specific Files (Git-ignored)
 - `user.env` - User information, the single source for scripts and plugins. Shell syntax, always single-quoted (`'` written as `'\''`):
@@ -162,7 +164,16 @@ if SYSTEM.os_kind == "Darwin":
 ### Adding a New Configuration File
 1. Add file to appropriate directory (`shell/`, `vim/`, `git/`, etc.)
 2. If it needs to be symlinked to home, update `create_sys_links()` function
-3. If user-specific, add to `.gitignore` and backup list in `backup_all()`
+3. Add every path the installer creates or changes to `managed_files()` (backup + restore) and to `HOME_FILES`/`REPO_FILES` in `tests/test_backup.py`
+4. If user-specific, add it to `.gitignore`
+5. Add a test (see `tests/README.md`) and run `tests/run.sh`
+
+### Tests
+- `tests/run.sh [-k pattern | test_module[.Class[.test]]] [--network] [--keep]`: stdlib `unittest`, run with the DotSetup venv's Python
+- Every test uses `helpers.Sandbox`: temporary HOME + a copy of the repo (files git would commit only), so tests never touch the real home or checkout. `SandboxTestCase` = fresh sandbox per test; `InstalledTestCase` = one installed sandbox per class
+- Missing tools are skipped (`@require("tmux")`), never failed; downloads only with `--network` (`DOT_TEST_NETWORK=1`)
+- `tests/docker/run.sh [images] [-j N] [--offline] [-- test args]`: same suite in containers with each distro's packages (`tests/docker/provision.sh`); logs in `tests/docker/logs/`
+- Tests must run on Python 3.8 and macOS (bash 3.2, BSD tools): no `readlink -f`, no GNU-only flags in test shell snippets
 
 ### Modifying System Detection
 Edit `collect_system_data()` function to:
