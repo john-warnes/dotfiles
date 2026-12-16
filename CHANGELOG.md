@@ -5,6 +5,21 @@ All notable changes to the DotSetup project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.0] - 2026-12-16
+
+### Added
+- `install_plugins()`: the installer installs the vim plugins itself (headless
+  `:PackUpdate` in Vim, Neovim as fallback, 5 minute timeout) and generates their help tags
+
+### Changed
+- "Final Steps" only lists what is still needed: open a new terminal and check
+  `./DotSetup --status`, plus `vim +PackUpdate` if the plugins could not be installed
+- jvim is cloned with full history (`{'depth': 0}`) so it can be worked on in place
+
+### Removed
+- Obsolete final steps: "For vim <7.4: run `vim`" and "Ignore any errors in vim" (Vim now
+  starts without errors before plugins are installed)
+
 ## [4.2.0] - 2026-12-16
 
 ### Added

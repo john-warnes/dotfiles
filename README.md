@@ -69,14 +69,19 @@ creates a `~/dotfiles` symlink to the clone.
 6. Adds SSH connection multiplexing to `~/.ssh/config` (see [SSH](#ssh-configuration))
 7. Installs the minpac plugin manager
 8. Creates symlinks: `~/.vim`, `~/.vimrc`, `~/.tmux.conf`, `~/.config/nvim/init.vim`
-9. Adds `export DOT_FILES=...`, `export CLICOLOR=1` and `source $DOT_FILES/shell/autorun.sh`
+9. Installs the vim plugins (a headless `:PackUpdate` in Vim, or Neovim as a fallback)
+10. Adds `export DOT_FILES=...`, `export CLICOLOR=1` and `source $DOT_FILES/shell/autorun.sh`
    to your shell rc files
 
 ### Post-Installation
 
-1. **Install Vim plugins**: run `vim +PackUpdate`, then quit with `:q`
-2. **Reload shell**: Close and reopen your terminal, or run `source ~/.bashrc` (or `~/.zshrc`)
-3. **Verify setup**: `./DotSetup --status` shows a ✓ next to `DOT_FILES` when it is set correctly
+The installer prints any remaining steps. Normally that is:
+
+1. **Reload shell**: Open a new terminal, or run `exec $SHELL -l`
+2. **Verify setup**: `./DotSetup --status` shows a ✓ next to `DOT_FILES` when it is set correctly
+
+If the plugins could not be installed automatically (no Vim 8+/Neovim, or no network),
+it also asks you to run `vim +PackUpdate`.
 
 ## Project Structure
 
@@ -345,7 +350,7 @@ tmux
 
 ### Vim Plugins Not Loading
 
-Run `:PackUpdate` in vim to install/update plugins. If vim reports `ERROR loading minpac`,
+Run `:PackUpdate` in vim (or re-run `./install.sh`) to install/update plugins. If vim reports `ERROR loading minpac`,
 re-run the installer (`./install.sh`) or install minpac manually:
 
 ```bash

@@ -27,7 +27,8 @@ This is a cross-platform dotfiles management system for Linux and macOS, written
 9. `configure_ssh_multiplexing()` - Prepend missing ControlMaster/ControlPath/ControlPersist to `~/.ssh/config`
 10. `install_minpac()` - Clone minpac plugin manager to `vim/pack/minpac/opt/minpac`
 11. `create_sys_links()` - Create symlinks: `~/dotfiles/vim → ~/.vim`, `vim/vimrc → ~/.vimrc`, etc.
-12. `export_dot_files()` - Add `export DOT_FILES=<script dir>` to `~/.bashrc`/`~/.zshrc`
+12. `install_plugins()` - Headless `minpac#update()` in Vim (`-es`, waits for the `do` callback because Ex mode exits at end of input), falling back to `nvim --headless`; returns False if the user must run `:PackUpdate`
+13. `export_dot_files()` - Add `export DOT_FILES=<script dir>` to `~/.bashrc`/`~/.zshrc`
 
 ### Critical Symlinks Created
 ```
@@ -240,5 +241,5 @@ Use `safe_symlink(src, dest)`: it removes an existing link/file/directory at `de
 - **Backup before changing**: `install()` calls `backup_all()` before any file is generated or modified; keep it that way
 - **Git operations**: `git/gitconfig` is regenerated, then `~/.gitconfig` is linked to it unless it is the user's own file (then updated in place)
 - **Shell reload required**: After install, user must close terminal or `source ~/.bashrc` to activate
-- **Vim plugins**: Manual step after install: `:PackUpdate` in vim to download plugins
+- **Vim plugins**: Installed by `install_plugins()`; the "Final Steps" box only lists `vim +PackUpdate` when that failed
 - **macOS vs Linux**: Different shell config files (`.bash_profile` vs `.bashrc`)
