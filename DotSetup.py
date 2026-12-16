@@ -14,7 +14,10 @@
 #  License:   Copyright (c) 2026, John Warnes
 # ===========================================================================
 
-# Required Python3 and Pip3
+# Requires Python 3.8+ and the packages in requirements.txt.
+# Run via install.sh, which creates a private venv for them.
+
+from __future__ import annotations
 
 import argparse
 import configparser
@@ -29,7 +32,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
-from packaging.version import parse as parse_version
+try:
+    from packaging.version import InvalidVersion
+    from packaging.version import parse as parse_version
+except ImportError:
+    sys.exit(
+        "Error: the 'packaging' module is missing.\n"
+        "Run ./install.sh (it creates a venv with the requirements), or:\n"
+        "  python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"
+    )
 
 
 @dataclass
@@ -233,14 +244,19 @@ def backup_file(file_path: Union[str, Path], backup_dir: Path) -> bool:
     Returns True if backup was created, False otherwise.
     """
     source = Path(file_path).expanduser()
-    if not source.exists():
+    if not source.exists() and not source.is_symlink():
         return False
 
     # Use the original filename in the backup directory
     backup_path = backup_dir / source.name
 
     try:
-        if source.is_dir():
+        if source.is_symlink():
+            # Record the link itself. Following it would copy the link target
+            # (e.g. ~/.vim -> dotfiles/vim with all plugins) into every backup.
+            backup_path.symlink_to(os.readlink(source))
+            print(f" Backed up symlink: {source} -> {backup_path}")
+        elif source.is_dir():
             shutil.copytree(source, backup_path)
             print(f" Backed up directory: {source} -> {backup_path}")
         else:
@@ -344,14 +360,14 @@ def collect_system_data() -> None:
         try:
             # Get parent process (the shell that launched this script)
             ppid = os.getppid()
-            SYSTEM.shell = subprocess.check_output(f"ps -p {ppid} -o comm=", shell=True).decode("ascii").strip()
+            SYSTEM.shell = subprocess.check_output(f"ps -p {ppid} -o comm=", shell=True).decode("utf-8", "replace").strip()
         except (subprocess.CalledProcessError, FileNotFoundError):
             SYSTEM.shell = None
 
     # Get shell version
     try:
         if SYSTEM.shell in ["bash", "zsh"]:
-            version_output = subprocess.check_output(f"{SYSTEM.shell} --version", shell=True).decode("ascii").strip()
+            version_output = subprocess.check_output(f"{SYSTEM.shell} --version", shell=True).decode("utf-8", "replace").strip()
             # Extract version number from first line
             SYSTEM.version["shell"] = (
                 version_output.split("\n")[0].split()[3] if SYSTEM.shell == "bash" else version_output.split()[1]
@@ -364,7 +380,7 @@ def collect_system_data() -> None:
     # Vim version
     try:
         SYSTEM.version["vim"] = (
-            subprocess.check_output("vim --version | head -1 | cut -d ' ' -f 5", shell=True).decode("ascii").strip()
+            subprocess.check_output("vim --version | head -1 | cut -d ' ' -f 5", shell=True).decode("utf-8", "replace").strip()
             or None
         )
     except (subprocess.CalledProcessError, FileNotFoundError):
@@ -374,7 +390,7 @@ def collect_system_data() -> None:
     try:
         SYSTEM.version["nvim"] = (
             subprocess.check_output("nvim --version | head -1 | cut -d ' ' -f 2", shell=True)
-            .decode("ascii")
+            .decode("utf-8", "replace")
             .strip()[1:]
             or None
         )
@@ -384,23 +400,25 @@ def collect_system_data() -> None:
     # tmux version
     try:
         SYSTEM.version["tmux"] = (
-            subprocess.check_output("tmux -V | cut -d ' ' -f 2", shell=True).decode("ascii").strip() or None
+            subprocess.check_output("tmux -V | cut -d ' ' -f 2", shell=True).decode("utf-8", "replace").strip() or None
         )
     except (subprocess.CalledProcessError, FileNotFoundError):
         SYSTEM.version["tmux"] = None
 
     # SSH version
     try:
-        ssh_output = subprocess.check_output("ssh -V 2>&1 | head -1", shell=True).decode("ascii").strip()
+        ssh_output = subprocess.check_output("ssh -V 2>&1 | head -1", shell=True).decode("utf-8", "replace").strip()
         # SSH version is like "OpenSSH_8.2p1 Ubuntu-4ubuntu0.5, OpenSSL 1.1.1f  31 Mar 2020"
-        SYSTEM.version["ssh"] = ssh_output.split()[0].replace("OpenSSH_", "").split(",")[0]
+        # If ssh is missing the output is a shell error, so require the OpenSSH_ prefix
+        first = ssh_output.split()[0] if ssh_output else ""
+        SYSTEM.version["ssh"] = first.replace("OpenSSH_", "").split(",")[0] if first.startswith("OpenSSH_") else None
     except (subprocess.CalledProcessError, FileNotFoundError, IndexError):
         SYSTEM.version["ssh"] = None
 
     # GPG version
     try:
         SYSTEM.version["gpg"] = (
-            subprocess.check_output("gpg --version | head -1 | cut -d ' ' -f 3", shell=True).decode("ascii").strip()
+            subprocess.check_output("gpg --version | head -1 | cut -d ' ' -f 3", shell=True).decode("utf-8", "replace").strip()
             or None
         )
     except (subprocess.CalledProcessError, FileNotFoundError):
@@ -426,7 +444,11 @@ def display_system_data() -> None:
         current = False
         if version:
             version = version.split("p")[0].split("-")[0].split("(")[0]
-            current = parse_version(version) >= parse_version(recommended)
+            try:
+                current = parse_version(version) >= parse_version(recommended)
+            except InvalidVersion:
+                # e.g. tmux "next-3.4" or shell error text instead of a version
+                current = False
         else:
             version = "Not detected"
         if current:
@@ -571,13 +593,17 @@ def create_user_vim(user: Optional[UserData]) -> None:
         return
     print("Creating user.vim")
 
-    vim_user_path = Path(f"{SETTINGS['dotfiles']}/vim/user.vim").expanduser()
+    def vim_str(value: str) -> str:
+        # Vim single-quoted strings escape ' by doubling it (e.g. O'Brien)
+        return "'" + value.replace("'", "''") + "'"
+
+    vim_user_path = SYSTEM.script_dir / "vim" / "user.vim"
     with open(vim_user_path, "w") as f:
-        f.write(f"let g:_NAME_    = '{user.name}'\n")
-        f.write(f"let g:_USER_    = '{user.user}'\n")
-        f.write(f"let g:_COMPANY_ = '{user.company}'\n")
-        f.write(f"let g:_EMAIL_   = '{user.email}'\n")
-        f.write(f"let g:_VIM_     = '{user.vim}'\n")
+        f.write(f"let g:_NAME_    = {vim_str(user.name)}\n")
+        f.write(f"let g:_USER_    = {vim_str(user.user)}\n")
+        f.write(f"let g:_COMPANY_ = {vim_str(user.company)}\n")
+        f.write(f"let g:_EMAIL_   = {vim_str(user.email)}\n")
+        f.write(f"let g:_VIM_     = {vim_str(user.vim)}\n")
 
 
 def create_user_git(user: Optional[UserData]) -> None:
@@ -592,16 +618,27 @@ def create_user_git(user: Optional[UserData]) -> None:
     """
     print("Creating gitconfig")
 
-    git_config_path = Path(f"{SETTINGS['dotfiles']}/git/gitconfig").expanduser()
+    git_config_path = SYSTEM.script_dir / "git" / "gitconfig"
+
+    # Without new user data (--skip-user), keep the identity already in the file;
+    # otherwise regenerating it would wipe user.name/user.email/core.editor.
+    if user:
+        name, email, editor = user.name, user.email, user.vim
+    else:
+        name = git_config_get(git_config_path, "user.name")
+        email = git_config_get(git_config_path, "user.email")
+        editor = git_config_get(git_config_path, "core.editor")
+
+    git_config_path.parent.mkdir(parents=True, exist_ok=True)
     with open(git_config_path, "w", encoding="utf-8") as f:
         f.write(
             "\n".join(
                 [
                     "[user]",
-                    f"	name  = {user.name}" if user else "",
-                    f"	email = {user.email}" if user else "",
+                    f"	name  = {name}" if name else "",
+                    f"	email = {email}" if email else "",
                     "[core]",
-                    f"	editor = {user.vim}" if user else "",
+                    f"	editor = {editor}" if editor else "",
                     "	autocrlf = input",
                     "[help]",
                     "	autocorrect = 1",
@@ -636,59 +673,67 @@ def create_user_git(user: Optional[UserData]) -> None:
         )
 
 
+def git_config_get(config_file: Path, key: str) -> Optional[str]:
+    """Read one key from a git config file, or None if unset/unreadable/git missing."""
+    if not config_file.exists():
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "config", "--file", str(config_file), "--get", key],
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        return None
+    value = result.stdout.strip()
+    return value if result.returncode == 0 and value else None
+
+
+def git_config_set(config_file: Path, key: str, value: str) -> None:
+    """Set one key in a git config file (keeps the file's other content/format)."""
+    try:
+        subprocess.run(["git", "config", "--file", str(config_file), key, value], check=True)
+    except (FileNotFoundError, subprocess.CalledProcessError) as e:
+        print(f" Warning: could not set {key} in {config_file}: {e}")
+
+
 def link_user_git(user: Optional[UserData]) -> None:
     """
     Link or update ~/.gitconfig with dotfiles configuration.
 
-    If ~/.gitconfig exists, updates it with user info and key settings.
-    Otherwise, creates symlink to {dotfiles}/git/gitconfig.
+    If ~/.gitconfig is already a link to {dotfiles}/git/gitconfig, nothing to do.
+    If it is the user's own file, update it in place with user info and key settings.
+    Otherwise, create a symlink to {dotfiles}/git/gitconfig.
+
+    Uses `git config` rather than configparser: git config syntax (duplicate keys,
+    include paths, [section "sub"], comments) is not INI and configparser can crash
+    on it or drop content when rewriting.
 
     Args:
-        user: User data dictionary, or None to skip user info updates
+        user: User data, or None to skip user info updates
     """
     print("linking or editing users gitconfig")
-    # Check if a config file already exists in the home folder, If it does
-    # the file we created will not be linked so lets just edit the existing file
-    config_file = (SYSTEM.home / ".gitconfig").expanduser()
-    if config_file.is_file() or config_file.is_symlink():
+    src = SYSTEM.script_dir / "git" / "gitconfig"
+    config_file = SYSTEM.home / ".gitconfig"
+
+    if config_file.is_symlink() and config_file.resolve() == src.resolve():
+        print("~/.gitconfig already links to dotfiles gitconfig")
+        return
+
+    if config_file.is_file():
         print("~/.gitconfig Already exists updating")
-        config = configparser.ConfigParser()
-        config.read(config_file)
-
-        # Update user information if provided
         if user:
-            if "user" in config:
-                if "name" in config["user"]:
-                    config["user"]["name"] = user.name
-                if "email" in config["user"]:
-                    config["user"]["email"] = user.email
-            else:
-                config["user"] = {"name": user.name, "email": user.email}
+            git_config_set(config_file, "user.name", user.name)
+            git_config_set(config_file, "user.email", user.email)
+        git_config_set(config_file, "alias.s", "status")
+        git_config_set(config_file, "pull.ff", "only")
+        git_config_set(config_file, "init.defaultBranch", "main")
+        if git_config_get(config_file, "credential.helper") is None:
+            git_config_set(config_file, "credential.helper", "cache --timeout=28800")
+        return
 
-        if "alias" not in config:
-            config["alias"] = {}
-        config["alias"]["s"] = "status"
-
-        if "pull" not in config:
-            config["pull"] = {}
-        config["pull"]["ff"] = "only"
-
-        if "init" not in config:
-            config["init"] = {}
-        config["init"]["defaultBranch"] = "main"
-
-        if "credential" not in config:
-            config["credential"] = {}
-        if "helper" not in config["credential"]:
-            config["credential"]["helper"] = "cache --timeout=28800"
-
-        with open(config_file, "w") as file:
-            config.write(file)
-    else:
-        # File does not exist, create symlink
-        src = (SYSTEM.script_dir / "git" / "gitconfig").expanduser()
-        dest = Path("~/.gitconfig").expanduser()
-        safe_symlink(src, dest)
+    # Missing, or a link pointing elsewhere / broken: link to ours
+    safe_symlink(src, config_file)
 
 
 def create_folders() -> None:
@@ -726,7 +771,8 @@ def ensure_dotfiles_symlink() -> None:
     script_dir = SYSTEM.script_dir.resolve()
 
     # If ~/dotfiles doesn't exist, create symlink
-    if not dotfiles_path.exists():
+    # (is_symlink check: a dangling link reports exists() == False)
+    if not dotfiles_path.exists() and not dotfiles_path.is_symlink():
         print(f"\nCreating symlink: ~/dotfiles -> {script_dir}")
         dotfiles_path.symlink_to(script_dir)
         return
@@ -754,6 +800,12 @@ def ensure_dotfiles_symlink() -> None:
             print(f"  Found:    {dotfiles_path.resolve()}")
             print(f"  Please manually resolve this conflict")
             sys.exit(1)
+        return
+
+    # Anything else (e.g. a regular file) is a conflict we should not clobber
+    print(f"\nError: {dotfiles_path} exists but is not a directory or symlink")
+    print(f"  Please move it aside so ~/dotfiles can link to {script_dir}")
+    sys.exit(1)
 
 
 def configure_ssh_multiplexing() -> None:
@@ -771,20 +823,21 @@ def configure_ssh_multiplexing() -> None:
         ssh_dir.mkdir(mode=0o700, parents=True)
         print(f"Created {ssh_dir} with mode 700")
 
-    # Configuration lines to add
-    config_lines = [
-        "# SSH Connection Multiplexing (added by DotSetup.py)\n",
-        "ControlMaster auto\n",
-        "ControlPath ~/.ssh/controlmasters/%r@%h:%p\n",
-        "ControlPersist 10m\n",
-        "\n",
-    ]
+    # Settings to add (key -> value)
+    settings = {
+        "ControlMaster": "auto",
+        "ControlPath": "~/.ssh/controlmasters/%r@%h:%p",
+        "ControlPersist": "10m",
+    }
+    header = "# SSH Connection Multiplexing (added by DotSetup.py)\n"
 
     # Create file if it doesn't exist
     if not ssh_config_path.exists():
         print("Creating ~/.ssh/config with SSH multiplexing settings")
         with open(ssh_config_path, "w") as f:
-            f.writelines(config_lines)
+            f.write(header)
+            f.writelines(f"{k} {v}\n" for k, v in settings.items())
+            f.write("\n")
         ssh_config_path.chmod(0o600)  # Secure permissions
         return
 
@@ -792,26 +845,26 @@ def configure_ssh_multiplexing() -> None:
     with open(ssh_config_path) as f:
         existing_content = f.read()
 
-    # Check if multiplexing is already configured
-    has_control_master = "ControlMaster" in existing_content
-    has_control_path = "ControlPath" in existing_content
-    has_control_persist = "ControlPersist" in existing_content
+    # Only add keys not already set anywhere (ssh keywords are case-insensitive)
+    missing = {
+        k: v
+        for k, v in settings.items()
+        if not re.search(rf"^\s*{k}\b", existing_content, re.IGNORECASE | re.MULTILINE)
+    }
 
-    if has_control_master and has_control_path and has_control_persist:
+    if not missing:
         print("SSH multiplexing already configured in ~/.ssh/config")
         return
 
-    # Append missing configuration
+    # Prepend, don't append: options after a `Host`/`Match` line only apply to
+    # that block, so appended lines would silently become part of the last Host.
     print("Adding SSH multiplexing settings to ~/.ssh/config")
-    with open(ssh_config_path, "a") as f:
-        # Add newline if file doesn't end with one
-        if existing_content and not existing_content.endswith("\n"):
-            f.write("\n")
-        f.writelines(config_lines)
+    block = header + "".join(f"{k} {v}\n" for k, v in missing.items()) + "\n"
+    with open(ssh_config_path, "w") as f:
+        f.write(block + existing_content)
 
-    print(" Added: ControlMaster auto")
-    print(" Added: ControlPath ~/.ssh/controlmasters/%r@%h:%p")
-    print(" Added: ControlPersist 10m")
+    for k, v in missing.items():
+        print(f" Added: {k} {v}")
 
 
 def install_minpac() -> None:
@@ -822,6 +875,10 @@ def install_minpac() -> None:
 
     if minpac_dir.exists() and (minpac_dir / ".git").exists():
         print("minpac already installed")
+        return
+
+    if minpac_dir.exists() and any(minpac_dir.iterdir()):
+        print(f"Warning: {minpac_dir} exists but is not a git checkout; skipping minpac install")
         return
 
     print("\nInstalling minpac plugin manager...")
@@ -840,7 +897,8 @@ def install_minpac() -> None:
             capture_output=True,
         )
         print("minpac installed successfully")
-    except subprocess.CalledProcessError as e:
+    except (subprocess.CalledProcessError, FileNotFoundError) as e:
+        # FileNotFoundError: git itself is not installed
         print(f"Warning: Failed to install minpac: {e}")
         print("You can manually install it later with:")
         print(f"  git clone --depth=1 https://github.com/k-takata/minpac.git {minpac_dir}")
@@ -855,7 +913,6 @@ def create_sys_links() -> None:
     - {DOT_FILES}/vim -> ~/.vim
     - {DOT_FILES}/vim/vimrc -> ~/.vimrc
     - {DOT_FILES}/tmux/tmux.conf -> ~/.tmux.conf
-    - {DOT_FILES}/git/gitconfig -> ~/.gitconfig
     - {DOT_FILES}/nvim/init.vim -> ~/.config/nvim/init.vim
     """
     home = SYSTEM.home
@@ -864,7 +921,7 @@ def create_sys_links() -> None:
         dot_files / "vim": home / ".vim",
         dot_files / "vim" / "vimrc": home / ".vimrc",
         dot_files / "tmux" / "tmux.conf": home / ".tmux.conf",
-        dot_files / "git" / "gitconfig": home / ".gitconfig",
+        # ~/.gitconfig is handled by link_user_git(), which keeps a user's own file
         dot_files / "nvim" / "init.vim": home / ".config" / "nvim" / "init.vim",
     }
     print("\nCreating symlinks")
@@ -903,61 +960,43 @@ def export_dot_files() -> None:
 
         # Read existing file content
         with open(file_path) as readFile:
-            existing_lines = readFile.readlines()
+            lines = readFile.readlines()
+        original = list(lines)
 
-        # Track which lines need to be added and in what order
-        lines_to_add = []
+        # Make sure anything appended starts on its own line
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+
         dotfiles_line = exportLines[0]  # export DOT_FILES=...
-        clicolor_line = exportLines[1]  # export CLICOLOR=1
+        other_lines = exportLines[1:]  # CLICOLOR, autorun, and any extras (zsh prompt)
         autorun_line = exportLines[2]  # source $DOT_FILES/shell/autorun.sh
 
-        # Check for existing DOT_FILES, CLICOLOR, and autorun lines
-        has_dotfiles = False
-        has_clicolor = False
-        has_autorun = False
-        dotfiles_correct = False
+        def index_of(match) -> Optional[int]:
+            return next((i for i, line in enumerate(lines) if match(line)), None)
 
-        for line in existing_lines:
-            if line.startswith("export DOT_FILES="):
-                has_dotfiles = True
-                if line == dotfiles_line:
-                    dotfiles_correct = True
-                    print(f"   ✓ DOT_FILES already set correctly: {line.strip()}")
-                else:
-                    print(f"   → Updating DOT_FILES from {line.strip()} to {dotfiles_line.strip()}")
-            elif line == clicolor_line:
-                has_clicolor = True
-                print(f"   ✓ Already exists: {line.strip()}")
-            elif line == autorun_line:
-                has_autorun = True
-                print(f"   ✓ Already exists: {line.strip()}")
+        # DOT_FILES: fix in place so it stays above the autorun `source` line
+        dot_idx = index_of(lambda line: line.startswith("export DOT_FILES="))
+        if dot_idx is None:
+            autorun_idx = index_of(lambda line: line.rstrip("\n") == autorun_line.rstrip("\n"))
+            insert_at = autorun_idx if autorun_idx is not None else len(lines)
+            lines.insert(insert_at, dotfiles_line)
+            print(f"   + Adding: {dotfiles_line.strip()}")
+        elif lines[dot_idx].rstrip("\n") != dotfiles_line.rstrip("\n"):
+            print(f"   → Updating DOT_FILES from {lines[dot_idx].strip()} to {dotfiles_line.strip()}")
+            lines[dot_idx] = dotfiles_line
+        else:
+            print(f"   ✓ DOT_FILES already set correctly: {dotfiles_line.strip()}")
 
-        # Determine what needs to be added/updated
-        if not has_dotfiles or not dotfiles_correct:
-            lines_to_add.append(dotfiles_line)
-        if not has_clicolor:
-            lines_to_add.append(clicolor_line)
-        if not has_autorun:
-            lines_to_add.append(autorun_line)
+        for export_line in other_lines:
+            if any(line.rstrip("\n") == export_line.rstrip("\n") for line in lines):
+                print(f"   ✓ Already exists: {export_line.strip()}")
+            else:
+                print(f"   + Adding: {export_line.strip()}")
+                lines.append(export_line)
 
-        # If DOT_FILES path changed, we need to update the file
-        if has_dotfiles and not dotfiles_correct:
-            # Remove old DOT_FILES line and add new one in correct position
+        if lines != original:
             with open(file_path, "w") as writeFile:
-                for line in existing_lines:
-                    if not line.startswith("export DOT_FILES="):
-                        writeFile.write(line)
-            # Now append the new lines in order
-            with open(file_path, "a") as appendFile:
-                for exportLine in lines_to_add:
-                    print(f"   + Adding: {exportLine.strip()}")
-                    appendFile.write(exportLine)
-        elif lines_to_add:
-            # Just append missing lines
-            with open(file_path, "a") as appendFile:
-                for exportLine in lines_to_add:
-                    print(f"   + Adding: {exportLine.strip()}")
-                    appendFile.write(exportLine)
+                writeFile.writelines(lines)
         else:
             print(f"   ✓ All lines already present")
 
@@ -977,7 +1016,7 @@ def export_dot_files() -> None:
         # ~/.zshrc with zsh-specific prompt
         safe_append(
             SYSTEM.home / ".zshrc",
-            [*exportLines, "prompt='%F{028}%n@%m %F{025}%~%f %% '"],
+            [*exportLines, "prompt='%F{028}%n@%m %F{025}%~%f %% '\n"],
         )
     else:
         # Linux and other systems: support both bash and zsh
@@ -1162,7 +1201,7 @@ def restore(backup_index: Optional[int] = None) -> None:
     restored_count = 0
     for backup_name, dest_path in restore_map.items():
         backup_file_path = backup_dir / backup_name
-        if not backup_file_path.exists():
+        if not backup_file_path.exists() and not backup_file_path.is_symlink():
             continue
 
         dest = Path(dest_path)
@@ -1178,7 +1217,11 @@ def restore(backup_index: Optional[int] = None) -> None:
 
         # Restore from backup
         try:
-            if backup_file_path.is_dir():
+            if backup_file_path.is_symlink():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.symlink_to(os.readlink(backup_file_path))
+                print(f" Restored symlink: {dest}")
+            elif backup_file_path.is_dir():
                 shutil.copytree(backup_file_path, dest)
                 print(f" Restored directory: {dest}")
             else:
@@ -1199,8 +1242,8 @@ def install(skipUser: bool = False) -> None:
     Steps:
     1. Ensure ~/dotfiles symlink is correctly set up
     2. Collect user information (unless skipUser=True)
-    3. Create user-specific vim and git configs
-    4. Backup existing configurations
+    3. Backup existing configurations
+    4. Create user-specific vim and git configs
     5. Link/update ~/.gitconfig
     6. Create required directories
     7. Configure SSH connection multiplexing
@@ -1218,9 +1261,9 @@ def install(skipUser: bool = False) -> None:
     if not skipUser:
         user = ask_user_data()
 
+    backup_all()  # Create complete backup before making any changes (incl. user.vim/gitconfig)
     create_user_vim(user)
     create_user_git(user)
-    backup_all()  # Create complete backup before making any changes to external files
     link_user_git(user)
     create_folders()
     configure_ssh_multiplexing()
@@ -1307,10 +1350,6 @@ def main() -> None:
     if args.status:
         display_system_data()
 
-    elif args.install or args.skipUser:
-        display_system_data()
-        install(skipUser=args.skipUser)
-
     elif args.backup:
         backup_all()
 
@@ -1320,6 +1359,11 @@ def main() -> None:
     elif args.restore is not None:
         # args.restore is 0 if --restore with no argument, or the number if provided
         restore(args.restore if args.restore > 0 else None)
+
+    elif args.install or args.skipUser:
+        # Checked last so `--backup --skip-user` etc. does not trigger an install
+        display_system_data()
+        install(skipUser=args.skipUser)
 
 
 if __name__ == "__main__":
