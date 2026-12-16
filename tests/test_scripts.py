@@ -179,12 +179,21 @@ class SmallScriptsTest(ScriptTestCase):
             self.assertIn(code, proc.stdout, args)
         self.assertNotEqual(self.script("24-bit-color.sh", "--bad").returncode, 0)
 
-    def test_show_colors(self):
-        proc = self.script("showColors.sh", "8")
-        self.assertOk(proc)
-        self.assertEqual(len(proc.out.splitlines()), 32)
-        self.assertIn("\x1b[0m", proc.stdout[-10:], "color reset at the end")  # .out has colors stripped
-        self.assertNotEqual(self.script("showColors.sh", "0").returncode, 0)
+    def test_show_palette_fills_the_width(self):
+        for width, per_line in (("80", 8), ("200", 20), ("25", 2), ("5", 1)):
+            proc = self.script("showPalette.sh", COLUMNS=width)  # not a terminal: uses $COLUMNS
+            self.assertOk(proc)
+            lines = proc.out.splitlines()
+            self.assertEqual(len(lines[0].split()), per_line, f"COLUMNS={width}")
+            self.assertEqual(sum(len(line.split()) for line in lines), 256)
+            self.assertLessEqual(max(map(len, lines)), max(int(width), 10), f"COLUMNS={width}")
+        self.assertIn("\x1b[0m", self.script("showPalette.sh").stdout[-10:], "color reset at the end")
+
+    def test_show_palette_columns_argument(self):
+        proc = self.script("showPalette.sh", "16", COLUMNS="200")
+        self.assertEqual(len(proc.out.splitlines()), 16)
+        self.assertIn("colour255", proc.out)
+        self.assertNotEqual(self.script("showPalette.sh", "0").returncode, 0)
 
     def test_usage_errors_do_not_hang(self):
         for name, args in (("ssmontage.sh", ["-crop"]), ("manhtml.sh", []), ("adb_tool.sh", ["-c"]),

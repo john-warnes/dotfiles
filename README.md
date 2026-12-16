@@ -284,7 +284,7 @@ they can be run by name from anywhere. Run any of them with `-h` for its options
 | Script | What it does |
 |--------|--------------|
 | `24-bit-color.sh [--colon]` | Draws 24-bit (true color) gradients: smooth gradients mean true color works (also inside tmux), bands mean colors are reduced to 256. `--colon` tests the ITU T.416 `ESC[48:2::R:G:Bm` form instead of the usual `ESC[48;2;R;G;Bm` |
-| `showColors.sh [columns]` | Prints the 256 terminal colors with their tmux names (`colour0`-`colour255`) for theme editing |
+| `showPalette.sh [columns]` | Prints the 256-color palette, each entry in its own color with the name tmux themes use (`colour0`-`colour255`), as many per line as fit the terminal (or `[columns]` per line). For picking colors when editing `tmux/theme/` |
 
 ### System Administration (Linux)
 
