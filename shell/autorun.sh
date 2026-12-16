@@ -236,6 +236,7 @@ FindGitPrompt() {
     for f in /usr/lib/git-core/git-sh-prompt \
              /usr/share/git-core/contrib/completion/git-prompt.sh \
              /usr/share/git/completion/git-prompt.sh \
+             /usr/share/git-core/git-prompt.sh \
              /etc/bash_completion.d/git-prompt \
              /Library/Developer/CommandLineTools/usr/share/git-core/git-prompt.sh \
              /Applications/Xcode.app/Contents/Developer/usr/share/git-core/git-prompt.sh \
@@ -284,11 +285,20 @@ GitPrompt() {
 # flutter completion {
 # ============================================================================
 FlutterBashCompletion() {
-    # The generated script is bash completion; `source <(...)` silently does
-    # nothing in bash 3.2 (macOS), so use eval
+    # flutter writes the completion script to a cache file that is sourced from
+    # there. Never eval flutter's stdout: first-run and upgrade banners go to
+    # stdout and would run as shell code. Caching also avoids running flutter
+    # (slow) in every new shell. Regenerated when the flutter script changes.
     [[ $DOT_SHELL == bash ]] || return
-    if command -v flutter &>/dev/null; then
-        eval "$(flutter bash-completion 2>/dev/null)"
+    local flutter_bin cache
+    flutter_bin=$(command -v flutter) || return
+    cache="${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/flutter-completion.bash"
+    if [[ ! -s "$cache" || "$flutter_bin" -nt "$cache" ]]; then
+        mkdir -p "${cache%/*}" && flutter bash-completion "$cache" >/dev/null 2>&1
+    fi
+    # Only source an actual completion script
+    if [[ -s "$cache" ]] && grep -q 'complete -F' "$cache" 2>/dev/null; then
+        . "$cache"
         printf "${RESET}${GREEN}Flutter Completion$RESET|"
     fi
 }
