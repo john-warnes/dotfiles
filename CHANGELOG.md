@@ -5,6 +5,55 @@ All notable changes to the DotSetup project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.1.0] - 2026-12-16
+
+### Added
+- `DotSetup` wrapper script: creates/validates a private `.venv/`, installs
+  `requirements.txt` into it when it changes, rebuilds it after a system Python
+  upgrade (falls back to `uv` when `python3 -m venv` is unavailable), then runs
+  `DotSetup.py` with all arguments passed through. Nothing is installed into the
+  system Python
+- `--status` shows the real dotfiles directory and checks the shell's `$DOT_FILES`
+  (✓ when correct, ✗ when unset or pointing elsewhere)
+- Clear error message when the `packaging` module is missing
+- `git_config_get()` / `git_config_set()` helpers that edit git config with `git config`
+
+### Changed
+- `install.sh` is now a shortcut for `./DotSetup --skip-user` and passes any arguments through
+- Install takes its backup before `vim/user.vim` and `git/gitconfig` are regenerated
+- An existing user-owned `~/.gitconfig` is updated in place and no longer replaced by a symlink
+- SSH multiplexing settings are prepended to `~/.ssh/config`, and only the missing ones are added
+- Backups record symlinks (e.g. `~/.vim`) as symlinks instead of copying their targets,
+  and restore recreates them as symlinks
+- `DOT_FILES` is updated in place in shell rc files so it stays above the `autorun.sh` line
+- tmux: pane resize moved to `prefix + H/J/K/L` so `prefix + l` is last-window again
+- vim: one shared plugin list, `vim/plugins.vim`, for Vim 8+ and Neovim
+- vim: gnome-terminal font cycling uses the default profile instead of a hard-coded UUID
+
+### Fixed
+- `--skip-user` (the default `install.sh` run) wiped `user.name`/`user.email`/`core.editor`
+  from `git/gitconfig`
+- Editing `~/.gitconfig` with configparser crashed on duplicate keys (e.g. multiple `fetch`)
+- SSH settings appended after a `Host` block only applied to that host
+- Python 3.8/3.9 crash from `int | None` / `list[Path]` annotations (`from __future__ import annotations`)
+- Crash on unparsable tool versions (tmux `next-3.4`, missing `ssh`)
+- Crash on non-ASCII tool version output
+- Crash when `~/dotfiles` is a dangling symlink; a regular file there is now reported
+- Crash in minpac install when `git` is not installed; non-git minpac directory is skipped
+- Names with apostrophes (e.g. O'Brien) broke `vim/user.vim`
+- Appending to rc files without a trailing newline joined lines; macOS zsh prompt line was dropped
+- `--backup --skip-user` (and other flag combinations) started an install
+- tmux: `TMUX_VERSION` is detected before the first version check (tmux 3.0/3.1 got 3.2-only options)
+- tmux: version checks compare `MAJOR*1000+MINOR` so 3.10 is newer than 3.2
+- vim: `<C-t>`, `<C-n>` and `<Leader>t` mappings typed their trailing comments/commands as keys
+- vim: `termencoding` is set in Vim only (Neovim errored on every start)
+
+### Removed
+- vim: ALE (its `gcc`/`clang` C++ linters no longer existed and its F8 toggle was never mapped)
+- vim: Tagbar and the ctags mappings
+- vim: `vim/vim8/` and `vim/nvim/` (replaced by `vim/plugins.vim`)
+- `SETTINGS["dotfiles"]` hard-coded path
+
 ## [4.0.4] - 2026-02-06
 
 ### Fixed
