@@ -135,6 +135,10 @@ dotfiles/
 
 #### Plugin Management
 
+Plugins are git clones in `vim/pack/minpac/` (git-ignored, about 2.5 MB). minpac makes
+shallow clones (latest commit only), except jvim, which is a full clone so it can be
+worked on in place.
+
 Install or update all plugins:
 ```vim
 :PackUpdate
@@ -144,6 +148,22 @@ Remove plugins no longer listed in `vim/plugins.vim`:
 ```vim
 :PackClean
 ```
+
+#### Working on jvim
+
+[jvim](https://github.com/john-warnes/jvim) is fetched over public HTTPS, so any machine
+can install it without a key. To push fixes, point the clone's push URL at your SSH
+host alias (the same one this repo's `origin` uses):
+
+```bash
+cd ~/.vim/pack/minpac/start/jvim
+git fetch --unshallow                 # only for clones made before jvim was a full clone
+git remote set-url --push origin git@github.john-warnes:john-warnes/jvim.git
+# edit, commit, then:
+git push origin master
+```
+
+`:PackUpdate` keeps working as long as local commits are pushed (it fast-forwards).
 
 ### Tmux
 

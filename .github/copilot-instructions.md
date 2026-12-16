@@ -137,7 +137,8 @@ if SYSTEM.os_kind == "Darwin":
 ### vim/plugins.vim
 - The single minpac plugin list for both Vim and Neovim (`:PackUpdate` to install, `:PackClean` to remove unlisted)
 - Plugins: minpac, jvim, gruvbox, vim-tmux-navigator, tabular, vim-mucomplete (ALE and Tagbar were removed in 4.1.0)
-- jvim (`john-warnes/jvim`) is a separate repo; minpac keeps a shallow clone in `vim/pack/minpac/start/jvim`. Fix jvim bugs upstream, local edits there are not tracked by this repo
+- jvim (`john-warnes/jvim`) is a separate repo. minpac keeps a **full** clone (`{'depth': 0}`) in `vim/pack/minpac/start/jvim`, fetched over HTTPS; its push URL is the SSH alias `git@github.john-warnes:john-warnes/jvim.git` (same alias as this repo's `origin`). Fix jvim bugs there, commit and push to jvim; this repo does not track those files
+- Other plugins are shallow clones (minpac default depth 1); everything under `vim/pack/` is git-ignored
 
 ### nvim/init.vim
 - Thin wrapper: adds `~/.vim` to runtimepath/packpath, then `source ~/.vimrc`

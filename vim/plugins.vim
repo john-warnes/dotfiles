@@ -20,7 +20,9 @@ if exists('g:loaded_minpac')
     call minpac#add('k-takata/minpac', {'type': 'opt'})
 
     " Important Plugins
-    call minpac#add('john-warnes/jvim')    " Jvim
+    " jvim: full clone (depth 0) so fixes can be committed and pushed from
+    " ~/.vim/pack/minpac/start/jvim (see README "Working on jvim")
+    call minpac#add('john-warnes/jvim', {'depth': 0})
     call minpac#add('morhetz/gruvbox')     " Color Scheme
 
     " More Plugins
