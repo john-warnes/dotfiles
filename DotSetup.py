@@ -1001,6 +1001,48 @@ def install_minpac() -> None:
         print(f"  git clone --depth=1 https://github.com/k-takata/minpac.git {minpac_dir}")
 
 
+def install_plugins() -> bool:
+    """
+    Install/update the vim plugins listed in vim/plugins.vim (headless :PackUpdate).
+
+    Runs minpac#update() in Vim (silent Ex mode) or, if that fails, Neovim
+    (--headless). minpac clones in background jobs, so Vim waits for the "do"
+    callback before quitting; Ex mode would otherwise exit at end of input.
+    Needs ~/.vim, so call it after create_sys_links().
+
+    Returns:
+        True if plugins are installed, False if the user must run :PackUpdate
+    """
+    start_dir = SYSTEM.script_dir / "vim" / "pack" / "minpac" / "start"
+    done = "packloadall! | silent! helptags ALL | let g:dot_done = 1"
+    update = [
+        "-c", f'call minpac#update("", {{"do": "{done}"}})',
+        "-c", 'while !get(g:, "dot_done", 0) | sleep 100m | endwhile',
+        "-c", "qa!",
+    ]
+    editors = [
+        ["vim", "-N", "-u", str(SYSTEM.script_dir / "vim" / "vimrc"), "-i", "NONE", "-es", *update],
+        ["nvim", "--headless", *update],
+    ]
+
+    print("\nInstalling vim plugins (:PackUpdate)...")
+    for cmd in editors:
+        if not shutil.which(cmd[0]):
+            continue
+        try:
+            subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
+        except subprocess.TimeoutExpired:
+            print(f" Warning: {cmd[0]} plugin install timed out")
+            continue
+        if start_dir.is_dir() and any(start_dir.iterdir()):
+            installed = sorted(d.name for d in start_dir.iterdir() if d.is_dir())
+            print(f" Plugins installed with {cmd[0]}: {', '.join(installed)}")
+            return True
+
+    print(" Warning: could not install plugins automatically; run `vim +PackUpdate`")
+    return False
+
+
 def create_sys_links() -> None:
     """
     Create symlinks from dotfiles to standard home directory locations.
@@ -1348,7 +1390,8 @@ def install(skipUser: bool = False) -> None:
     7. Configure SSH connection multiplexing
     8. Install minpac vim plugin manager
     9. Create symlinks to home directory
-    10. Export DOT_FILES to shell configs
+    10. Install vim plugins (headless :PackUpdate)
+    11. Export DOT_FILES to shell configs
 
     Args:
         skipUser: If True, skip user data collection and use existing configs
@@ -1368,14 +1411,20 @@ def install(skipUser: bool = False) -> None:
     configure_ssh_multiplexing()
     install_minpac()
     create_sys_links()
+    plugins_ok = install_plugins()
     export_dot_files()
+
+    steps = []
+    if not plugins_ok:
+        steps.append("Install vim plugins: run `vim +PackUpdate` (needs Vim 8.0+ or Neovim)")
+    steps.append("Open a new terminal (or run `exec $SHELL -l`) to load the shell changes")
+    steps.append("Check the result with `./DotSetup --status`")
+
     print()
     box_draw("Final Steps")
     print()
-    print(" 1. For vim 8.0>: run `vim +PackUpdate`")
-    print("    For vim <7.4: run `vim`")
-    print(" 2. Ignore any errors in vim and quit with `:q!`")
-    print(" 3. Close `exit` all terminal windows and reopen them to finish setup.")
+    for number, step in enumerate(steps, 1):
+        print(f" {number}. {step}")
     print()
 
 
