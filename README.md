@@ -74,8 +74,7 @@ dotfiles/
 │   └── theme/            # Tmux color themes
 └── vim/
     ├── vimrc             # Main Vim configuration
-    ├── vim8/             # Vim 8-specific plugins
-    ├── nvim/             # Neovim-specific plugins
+    ├── plugins.vim       # minpac plugin list (Vim 8+ and Neovim)
     └── pack/             # Plugin directory (managed by minpac)
 ```
 
@@ -87,8 +86,6 @@ dotfiles/
 - **Color Scheme**: [gruvbox](https://github.com/morhetz/gruvbox)
 - **Key Plugins**:
   - jvim - Custom Vim enhancements
-  - ALE - Asynchronous linting
-  - tagbar - Code structure browser
   - vim-tmux-navigator - Seamless tmux/vim navigation
 
 #### Plugin Management

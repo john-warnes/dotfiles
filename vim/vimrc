@@ -70,27 +70,11 @@ execute 'source ' . s:path . '/' . 'gnometerm.vim'
 "===============================================================================
 
 "=================================================================
-" TagBar - Requires Exuberant Ctags
-"=================================================================
-let g:tagbar_width = 30             " width of tagnar window
-" Toggle Tagbar with Ctrl-T (a trailing comment would become part of the mapping)
-nnoremap <C-t> :TagbarToggle<CR>
-
-"=================================================================
 " gruvbox Color Scheme Options
 "=================================================================
 execute 'source ' . s:path . '/' . 'gruvbox_options.vim'
 
 "} === #### Plugin Options END ####
-
-
-"=================================================================
-" cTags Command '<Leader>t' {
-"=================================================================
-" Regenerates ./tags for the current working directory (Universal Ctags: `ctags`)
-nnoremap <silent> <Leader>t :silent !ctags -R -f tags .<CR>:redraw!<CR>:echom 'Generated cTags'<CR>
-set tags=./tags;~/.vim/tags;tags;
-"} ===
 
 
 "===============================================================================
@@ -319,10 +303,8 @@ endif
 "=================================================================
 " Load plugins {
 "=================================================================
-if has('nvim')
-    execute 'source ' . s:path . '/' . 'nvim/nvim.vim'
-elseif ( has('job') && has('packages') )
-    execute 'source ' . s:path . '/' . 'vim8/vim8.vim'
+if has('nvim') || ( has('job') && has('packages') )
+    execute 'source ' . s:path . '/' . 'plugins.vim'
 else
     echohl WarningMsg
     echo "Warning: Vim 8.0+ or Neovim 0.2.0+ required for plugin support"
