@@ -66,54 +66,17 @@ if [ -t 1 ] && [ "${CLICOLOR:-0}" = "1" ]; then
     HIDDEN_RESET=$(esc '[28m')
     STRIKETHROUGH_RESET=$(esc '[29m')
 else
-    unset RESET
-
-    # Foreground
-    unset BLACK
-    unset RED
-    unset GREEN
-    unset YELLOW
-    unset BLUE
-    unset MAGENTA
-    unset CYAN
-    unset WHITE
-    unset DEFAULT
-
-    # Background
-    unset BACK_BLACK
-    unset BACK_RED
-    unset BACK_GREEN
-    unset BACK_YELLOW
-    unset BACK_BLUE
-    unset BACK_MAGENTA
-    unset BACK_CYAN
-    unset BACK_WHITE
-    unset BACK_DEFAULT
-
-    # Modes
-    unset BOLD
-    unset NORMAL
-    unset DIM
-
-    # Advanced Modes
-    unset ITALIC
-    unset UNDERLINE
-    unset BLINK
-    unset INVERSE
-    unset HIDDEN
-    unset STRIKETHROUGH
-
-    # Reset Modes (Only unsets the mode)
-    unset BOLD_RESET
-    unset DIM_RESET
-    unset ITALIC_RESET
-    unset UNDERLINE_RESET
-    unset BLINK_RESET
-    unset INVERSE_RESET
-    unset HIDDEN_RESET
-    unset STRIKETHROUGH_RESET
+    # Empty (not unset) so scripts using `set -u` still work without colors
+    RESET='' BLACK='' RED='' GREEN='' YELLOW='' BLUE='' MAGENTA='' CYAN='' WHITE=''
+    DEFAULT='' BACK_BLACK='' BACK_RED='' BACK_GREEN='' BACK_YELLOW='' BACK_BLUE=''
+    BACK_MAGENTA='' BACK_CYAN='' BACK_WHITE='' BACK_DEFAULT='' BOLD='' NORMAL='' DIM=''
+    ITALIC='' UNDERLINE='' BLINK='' INVERSE='' HIDDEN='' STRIKETHROUGH='' BOLD_RESET=''
+    DIM_RESET='' ITALIC_RESET='' UNDERLINE_RESET='' BLINK_RESET='' INVERSE_RESET=''
+    HIDDEN_RESET='' STRIKETHROUGH_RESET=''
 fi
 
-if [[ $# -gt 0 ]]; then
+# Banner only when run directly (./colors.sh), not when sourced: a sourcing
+# script's own arguments would otherwise trigger it
+if [ -n "${BASH_VERSION:-}" ] && [ "${BASH_SOURCE[0]}" = "$0" ]; then
     echo "$BOLD${RED}C${GREEN}O${YELLOW}L${BLUE}O${RED}R${GREEN}S$RESET$BOLD support$GREEN ON$RESET"
 fi

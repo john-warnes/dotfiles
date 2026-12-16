@@ -12,23 +12,26 @@
 
 # Use the current working directory by default
 DIRECTORY=$(pwd)
-HASH=sha256sum
+ALGORITHM=sha256
+DRY_RUN=false
 POSITIONAL_ARGS=()
 
 function help {
     cat <<EOF
-    Usage: $0 [options]
+    Usage: $0 [options] [directory]
 
-        Checks given directory (or current if non passed) for duplicate files by content
-        then deletes the newer of the files.
+        Checks the given directory (or the current one) for files with the same
+        content and deletes the newer copies, keeping the oldest one.
 
-        defaults to using sha256 to check contents
+        Only regular, non-empty, non-hidden files directly in the directory are
+        compared: symlinks, empty files and sub directories are left alone.
+        Uses sha256 by default.
 
+    -n | --dry-run                 Only show what would be deleted
          --sha1                    Use sha1 for hash
          --sha256                  Use sha256 for hash
          --sha512                  Use sha512 for hash
          --md5                     Use md5 for hash
-
     -h | --help                    Display this text.
 
 EOF
@@ -41,20 +44,12 @@ while (("$#")); do
         shift
         help
         ;;
-    --sha1)
-        HASH=sha1sum
+    -n | --dry-run)
+        DRY_RUN=true
         shift
         ;;
-    --sha256)
-        HASH=sha256sum
-        shift
-        ;;
-    --sha512)
-        HASH=sha512sum
-        shift
-        ;;
-    --md5)
-        HASH=md5sum
+    --sha1 | --sha256 | --sha512 | --md5)
+        ALGORITHM=${1#--}
         shift
         ;;
     --) # end argument parsing
@@ -67,17 +62,17 @@ while (("$#")); do
         exit 1
         ;;
     *) # preserve positional arguments
-        POSITIONAL_ARGS+=( "$1" )
+        POSITIONAL_ARGS+=("$1")
         shift
         ;;
     esac
 done
 
 # set positional arguments in their proper place
-set -- "${POSITIONAL_ARGS[@]}"
+set -- ${POSITIONAL_ARGS[@]+"${POSITIONAL_ARGS[@]}"} "$@"
 
 # Check if a directory path is provided as a command-line argument
-if [[ -n "$1" ]]; then
+if [[ -n "${1-}" ]]; then
     DIRECTORY="$1"
 fi
 
@@ -87,53 +82,56 @@ cd "$DIRECTORY" || {
     exit 1
 }
 
-echo "Cleaning $DIRECTORY"
-
-# Verify hash command exists
-if ! command -v "$HASH" &> /dev/null; then
-    echo "Error: $HASH command not found" >&2
+# Hash command: GNU coreutils (Linux) or shasum/md5 (macOS)
+if command -v "${ALGORITHM}sum" &>/dev/null; then
+    HASH=("${ALGORITHM}sum")
+elif [[ $ALGORITHM == md5 ]] && command -v md5 &>/dev/null; then
+    HASH=(md5 -r)
+elif command -v shasum &>/dev/null && [[ $ALGORITHM == sha* ]]; then
+    HASH=(shasum -a "${ALGORITHM#sha}")
+else
+    echo "Error: no command found for $ALGORITHM" >&2
     exit 1
 fi
 
-# Create an associative array to store file hashes
-declare -A hashes
+echo "Cleaning $DIRECTORY$($DRY_RUN && echo " (dry run: nothing is deleted)")"
 
-# Enable nullglob to handle empty directories
+remove() {
+    if $DRY_RUN; then
+        echo "    would delete: $1"
+    else
+        rm -- "$1"
+    fi
+}
+
+# "hash<TAB>file" for every candidate, sorted so duplicates are adjacent
+# (no associative arrays: they need bash 4, macOS has bash 3.2)
 shopt -s nullglob
-
-# Iterate over each file in the directory
-for file in *; do
-
-    # if file is a directory skip it
-    if [[ -d "$file" ]]; then
+prev_hash=""
+keep=""
+while IFS=$'\t' read -r hash file; do
+    if [[ $hash != "$prev_hash" ]]; then
+        prev_hash=$hash
+        keep=$file
         continue
     fi
-
-    # Calculate the hash of the file
-    hash=$($HASH "$file" | awk '{print $1}')
-
-    # Check if the hash already exists in the array
-    if [[ -n ${hashes[$hash]} ]]; then
-        echo "Duplicate detected"
-
-        # If it does, compare the timestamps of the current file and the existing file
-        if [[ "$file" -nt "${hashes[$hash]}" ]]; then
-            echo "    $file  (Deleted - newer)"
-            echo "    ${hashes[$hash]}  (Kept - older)"
-
-            # If the current file is newer, remove it and keep the older one
-            rm "$file"
-        else
-            echo "    ${hashes[$hash]}  (Deleted - newer)"
-            echo "    $file  (Kept - older)"
-
-            # If the existing file is newer, remove it and keep the current file
-            rm "${hashes[$hash]}"
-            # Update the array with the current file's hash
-            hashes[$hash]="$file"
-        fi
+    echo "Duplicate detected"
+    if [[ "$file" -ot "$keep" ]]; then
+        echo "    $keep  (Deleted - newer)"
+        echo "    $file  (Kept - older)"
+        remove "$keep"
+        keep=$file
     else
-        # If the hash doesn't exist in the array, add it with the current file
-        hashes[$hash]="$file"
+        echo "    $file  (Deleted - newer)"
+        echo "    $keep  (Kept - older)"
+        remove "$file"
     fi
-done
+done < <(
+    for file in *; do
+        # Regular non-empty files only: deleting the target of a symlink as a
+        # "duplicate" of the link would lose the data and leave the link dangling
+        [[ -f "$file" && ! -L "$file" && -s "$file" ]] || continue
+        [[ $file == *$'\n'* || $file == *$'\t'* ]] && continue
+        printf '%s\t%s\n' "$("${HASH[@]}" "./$file" | awk '{print $1}')" "$file"
+    done | sort
+)

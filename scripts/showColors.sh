@@ -1,11 +1,12 @@
 #!/bin/bash -
 #===============================================================================
 #
-#          FILE: tmuxcolor.sh
+#          FILE: showColors.sh
 #
-#         USAGE: ./tmuxcolor.sh
+#         USAGE: ./showColors.sh [columns]
 #
-#   DESCRIPTION:
+#   DESCRIPTION: Print the 256 terminal colors with their tmux names
+#                (colour0..colour255), [columns] per line (default 4)
 #
 #       OPTIONS: ---
 #  REQUIREMENTS: ---
@@ -17,14 +18,17 @@
 #      REVISION:  ---
 #===============================================================================
 
-if [ -z $1 ]; then
-    BREAK=4
-else
-    BREAK=$1
+BREAK=${1:-4}
+if ! [[ $BREAK =~ ^[1-9][0-9]*$ ]]; then
+    echo "Usage: $(basename "$0") [columns]   (a number >= 1, default 4)" >&2
+    exit 1
 fi
 for i in {0..255} ; do
     printf "\x1b[38;5;${i}mcolour${i} \t"
-    if [ $(( i % $BREAK )) -eq $(($BREAK-1)) ] ; then
+    if [ $(( i % BREAK )) -eq $((BREAK - 1)) ] ; then
         printf "\n"
     fi
 done
+printf "\x1b[0m"   # back to the default color
+(( 256 % BREAK )) && printf "\n"
+exit 0

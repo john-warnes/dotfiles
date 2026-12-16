@@ -1,76 +1,67 @@
 #!/usr/bin/env bash
+# Small helpers around adb (Android Debug Bridge).
 
-ADB=~/Android/Sdk/platform-tools/adb
+# adb: $ADB, then PATH, then the usual Android SDK locations (Linux, macOS)
+find_adb() {
+    local candidate
+    for candidate in "${ADB:-}" "$(command -v adb 2>/dev/null)" \
+        "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/platform-tools/adb" \
+        "$HOME/Android/Sdk/platform-tools/adb" "$HOME/Library/Android/sdk/platform-tools/adb"; do
+        if [[ -n $candidate && -x $candidate ]]; then
+            echo "$candidate"
+            return 0
+        fi
+    done
+    echo "Error: adb not found (install the Android SDK platform-tools or set ADB)" >&2
+    return 1
+}
 
 function help {
-    cat <<EOF
+    cat <<HELP
     Usage: $0 [options]
 
     -h|--help                    Display this text.
-    -c|--connect [ip address]    Connect to the Android device
+    -c|--connect <ip address>    Switch the USB-connected device to Wi-Fi (port 5555) and connect
     -d|--disconnect              Disconnect from all Android devices
     -l|--logcat [logcat params]  Output the logcat for connect Android device
-    -s|--shell                   Connect to ADB shell on device
+    -s|--shell [command]         Connect to ADB shell on device
 
-EOF
+HELP
     exit
 }
 
-POSITIONAL_ARGS=""
+[[ $# -eq 0 ]] && help
 
-while (("$#")); do
-    case "$1" in
-    -c | --connect)
-        IP=$2
-        shift 2
-
-        if [[ $IP =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Ip detected as" $IP
-        else
-            echo "Error: unknown ip address format: $IP" >&2
-            exit 1
-        fi
-        # hope it's a IP address
-
-        $ADB tcpip 5555
-        $ADB connect $IP:5555
-        exit
-        ;;
-    -d | --disconnect)
-        $ADB disconnect
-        shift 1
-        exit
-        ;;
-    -l | --logcat)
-        shift 1
-        $ADB logcat $@
-        exit
-        ;;
-    -s | --shell)
-        shift 1
-        $ADB shell $@
-        exit
-        ;;
-    -? | -h | --help)
-        shift 1
-        help
-        ;;
-    --) # end argument parsing
-        shift
-        break
-        ;;
-    -* | --*=) # unsupported flags
-        echo "Error: Unsupported flag $1" >&2
-        help
+case "$1" in
+-c | --connect)
+    IP=${2-}
+    if [[ ! $IP =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "Error: expected an IPv4 address, got: '$IP'" >&2
         exit 1
-        ;;
-    *) # preserve positional arguments
-        POSITIONAL_ARGS="$POSITIONAL_ARGS \"$1\""
-        shift
-        ;;
-    esac
-done
-
-# set positional arguments in their proper place
-eval set -- "$POSITIONAL_ARGS"
-
+    fi
+    echo "Ip detected as $IP"
+    ADB=$(find_adb) || exit 1
+    "$ADB" tcpip 5555 && "$ADB" connect "$IP:5555"
+    ;;
+-d | --disconnect)
+    ADB=$(find_adb) || exit 1
+    "$ADB" disconnect
+    ;;
+-l | --logcat)
+    shift
+    ADB=$(find_adb) || exit 1
+    "$ADB" logcat "$@"
+    ;;
+-s | --shell)
+    shift
+    ADB=$(find_adb) || exit 1
+    "$ADB" shell "$@"
+    ;;
+-h | --help)
+    help
+    ;;
+*)
+    echo "Error: Unsupported option $1" >&2
+    help
+    ;;
+esac

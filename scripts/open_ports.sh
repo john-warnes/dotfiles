@@ -14,13 +14,17 @@ if [[ "$EUID" -ne 0 ]]; then
     echo
 fi
 
-if ! command -v ss &>/dev/null; then
-    echo "Error: 'ss' command not found. Please install iproute2." >&2
+# Linux: ss (iproute2). macOS has no ss: only the lsof sections are shown.
+HAVE_SS=false
+command -v ss &>/dev/null && HAVE_SS=true
+if ! $HAVE_SS && ! command -v lsof &>/dev/null; then
+    echo "Error: neither 'ss' (iproute2) nor 'lsof' is installed." >&2
     exit 1
 fi
 
+if $HAVE_SS; then
 echo "---- Listening Ports (ss) ----"
-echo "[PROTO] PORT       LOCAL ADDRESS                PROGRAM"
+printf "%-8s %-30s %-10s %-25s\n" "PROTO" "LOCAL ADDRESS" "PID" "PROGRAM"
 echo "----------------------------------------------------------------------"
 ss -tulnp | awk '
 NR>1 {
@@ -44,12 +48,13 @@ NR>1 {
     printf "%-8s %-30s %-10s %-25s\n", toupper(proto), local, pid, prog
 }
 '
+fi
 
 echo
 
 if command -v lsof &>/dev/null; then
     echo "---- Detailed Process Info (lsof) ----"
-    lsof -nP -iTCP -iUDP -sTCP:LISTEN 2>/dev/null | awk '
+    lsof -nP -iTCP -sTCP:LISTEN -iUDP 2>/dev/null | awk '
     NR == 1 {
         printf "%-20s %-10s %-15s %-30s %s\n", "COMMAND", "PID", "USER", "LOCAL ADDRESS", "TYPE"
         print "-------------------------------------------------------------------------------------"
@@ -68,10 +73,12 @@ if command -v lsof &>/dev/null; then
     echo
 fi
 
+$HAVE_SS || exit 0
+
 echo "======================================================"
 echo " Summary (Port -> Program) [Unique]"
 echo "======================================================"
-echo "[PROTO] PORT       LOCAL ADDRESS                PROGRAM"
+printf "%-7s %-10s %-25s    %s\n" "[PROTO]" "PORT" "LOCAL ADDRESS" "PROGRAM"
 echo "----------------------------------------------------------------------"
 ss -tulnp | awk '
 NR>1 {

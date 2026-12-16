@@ -14,62 +14,93 @@ set -o nounset # Treat unset variables as an error
 set +x #echo off
 set +v #echo off
 
-source 'colors.sh'
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/colors.sh"
 
-GROUP=$(groups | cut -d " " -f2- | sed 's/[ \t]+*/,/g' | sed 's/adm,//g' | sed 's/sudo,//g')
-GROUP_SUDO=$(groups | cut -d " " -f2- | sed 's/[ \t]+*/,/g')
-DEFAULT_PASS="$(tr -cd '[:alnum:]' </dev/urandom | fold -w10 | head -n1)"
+LIST_FILE="./CreateUsersLinux.list"
 
-# echo "$# : $@"   #debug show args
+usage() {
+    cat <<EOF
+    Usage: $0 [username]
 
-if [[ $# == 1 ]]; then
+    username   Create one user. It gets all of your supplementary groups,
+               including sudo/adm/wheel.
+    (none)     Create every user listed in $LIST_FILE (one name per line,
+               # comments allowed) in the CURRENT directory. They get your
+               supplementary groups except sudo, adm and wheel.
 
-    NAME=$1
-    if [[ $NAME == $USER ]]; then
-        echo "$RED${BOLD}Error!$RESET$BOLD Attempted to Create $GREEN$NAME$RESET$BOLD with account $GREEN$USER$RESET"
-        echo "${BOLD}Try running$BLUE whoami$RESET"
-        exit -1
+    Each user gets a random password, printed once, that must be changed at
+    first login (users whose name contains "test" keep theirs).
+EOF
+}
+
+# Your supplementary groups (`id -Gn` lists the primary group first)
+SUPPLEMENTARY=$(id -Gn | tr ' ' '\n' | tail -n +2)
+GROUP_SUDO=$(printf '%s\n' $SUPPLEMENTARY | paste -sd, -)
+GROUP=$(printf '%s\n' $SUPPLEMENTARY | grep -vxE 'sudo|adm|wheel' | paste -sd, -)
+
+new_password() {
+    LC_ALL=C tr -cd '[:alnum:]' </dev/urandom | head -c 12
+}
+
+# create_user NAME GROUPS
+create_user() {
+    local name=$1 groups=$2 password
+    local group_args=()
+    [[ -n $groups ]] && group_args=(-G "$groups")
+
+    if [[ $name == "$USER" ]]; then
+        echo "$YELLOW${BOLD}Warning!$RESET$BOLD Attempted to Create $GREEN$name$RESET$BOLD with account $GREEN$USER$YELLOW Skipping$RESET"
+        return 1
+    fi
+    if id "$name" &>/dev/null; then
+        echo "$YELLOW${BOLD}Warning!$RESET$BOLD User $GREEN$name$RESET$BOLD already exists$YELLOW Skipping$RESET"
+        return 1
     fi
 
-    printf "$BLUE${BOLD}Adding user$GREEN %s$RESET\n" "$NAME"
-    echo "${BOLD}sudo useradd -m -s $SHELL -G $GROUP_SUDO $NAME$RESET"
-    sudo useradd -m -s $SHELL -G $GROUP_SUDO $NAME >/dev/null
-    echo "${BOLD}echo -e \"${DEFAULT_PASS}\n${DEFAULT_PASS}\" | (sudo passwd -q $NAME) > /dev/null$RESET"
-    echo -e "${DEFAULT_PASS}\n${DEFAULT_PASS}" | (sudo passwd $NAME)
-    if [[ $NAME == *test* ]]; then
-        echo "${BOLD}sudo passwd -q -u $NAME$RESET"
-        sudo passwd -u $NAME
+    printf "$BLUE${BOLD}Adding user$GREEN %s$RESET\n" "$name"
+    echo "${BOLD}sudo useradd -m -s $SHELL ${group_args[*]-} $name$RESET"
+    sudo useradd -m -s "$SHELL" ${group_args[@]+"${group_args[@]}"} "$name" || return 1
+
+    password=$(new_password)
+    echo "${BOLD}echo '$name:<password>' | sudo chpasswd$RESET"
+    printf '%s:%s\n' "$name" "$password" | sudo chpasswd || return 1
+    if [[ $name == *test* ]]; then
+        echo "${BOLD}sudo passwd -u $name$RESET"
+        sudo passwd -u "$name" >/dev/null
     else
-        echo "${BOLD}sudo passwd -q -e $NAME$RESET"
-        sudo passwd -e $NAME
+        echo "${BOLD}sudo passwd -e $name$RESET  (must change the password at first login)"
+        sudo passwd -e "$name" >/dev/null
     fi
     echo "############################"
-    echo " Username: $NAME"
-    echo " Password: $DEFAULT_PASS"
-    echo "###########################"
+    echo " Username: $name"
+    echo " Password: $password"
+    echo "############################"
+}
 
-elif [[ -s "./CreateUsersLinux.list" ]]; then
-    FILE="./CreateUsersLinux.list"
-
-    echo "$BOLD${BLUE}ListFile:$GREEN $FILE$RESET"
-
-    file=${1--} # POSIX-compliant; ${1:--} can be used either.
-    while IFS= read -r NAME; do
-
-        if [[ $NAME == $USER ]]; then
-            echo "$YELLOW${BOLD}Warring!$RESET$BOLD Attempted to Create $GREEN$NAME$RESET$BOLD with account $GREEN$USER$YELLOW Skipping$RESET"
-            continue
-        fi
-
-        printf "${BOLD}${BLUE}Adding user$GREEN %s$RESET\n" "$NAME"
-        echo "${BOLD}sudo useradd -m -s $SHELL -G $GROUP $NAME$RESET"
-        sudo useradd -m -s $SHELL -G $GROUP $NAME >/dev/null
-        echo "${BOLD}echo -e \"${DEFAULT_PASS}\n${DEFAULT_PASS}\" | (sudo passwd $NAME) > /dev/null $RESET"
-        echo -e "${DEFAULT_PASS}\n${DEFAULT_PASS}" | (sudo passwd $NAME)
-        echo "${BOLD}sudo passwd -q -e $NAME$RESET"
-        sudo passwd -e $NAME
-
-    done <$FILE
+if [[ $# == 1 && ( $1 == -h || $1 == --help ) ]]; then
+    usage
+    exit 0
+elif [[ $# == 1 ]]; then
+    if [[ $1 == "$USER" ]]; then
+        echo "$RED${BOLD}Error!$RESET$BOLD Attempted to Create $GREEN$1$RESET$BOLD with account $GREEN$USER$RESET"
+        echo "${BOLD}Try running$BLUE whoami$RESET"
+        exit 1
+    fi
+    create_user "$1" "$GROUP_SUDO" || exit 1
+elif [[ $# == 0 && -s $LIST_FILE ]]; then
+    echo "$BOLD${BLUE}ListFile:$GREEN $LIST_FILE$RESET"
+    failed=0
+    while IFS= read -r NAME || [[ -n $NAME ]]; do
+        NAME=${NAME%%#*}                   # strip comments
+        NAME=$(echo "$NAME" | tr -d '[:space:]')
+        [[ -z $NAME ]] && continue
+        create_user "$NAME" "$GROUP" || failed=$((failed + 1))
+    done <"$LIST_FILE"
+    ((failed)) && echo "$YELLOW$BOLD$failed user(s) not created$RESET"
+else
+    usage
+    exit 1
 fi
 
 echo "${BOLD}${BLUE}-done$RESET"

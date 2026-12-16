@@ -1,23 +1,29 @@
 #!/usr/bin/env bash
 
-# TODO: Add a flag to toggle adding user to SUDO or not
+# Create a Linux user for SSH key login: random or typed password, the given
+# public key in ~/.ssh/authorized_keys, sudo rights (group sudo, or wheel on
+# Fedora/Arch). Uses Debian's adduser, or useradd elsewhere.
 
 # Script asks for SUDO power
 [ "$UID" -eq 0 ] || exec sudo bash "$0" "$@"
 
 function help {
     cat <<EOF
-    Usage: $0 [-p] [username] ['full name'] ['SSH Public Key']
+    Usage: $0 [-p] [-f] [--no-sudo] <username> <'full name'> <'SSH public key'>
 
     -h | --help                  Display this text.
     -p | --password              Asks for user password interactively
-                                 else password will be random '~/password.txt'
+                                 else a random one is saved in the new user's ~/password.txt
+    -f | --force                 The user already exists: add the key (if missing) and
+                                 group, keep the existing password
+         --no-sudo               Do not add the user to the sudo group
 EOF
 }
 
 # If 1 then ask for the password on command line
 ask_password=0
 force=0
+add_sudo=1
 password=""
 
 POSITIONAL_ARGS=()
@@ -36,6 +42,10 @@ while (("$#")); do
     -f | --force)
         shift
         force=1
+        ;;
+    --no-sudo)
+        shift
+        add_sudo=0
         ;;
     --) # end argument parsing
         shift
@@ -75,14 +85,43 @@ if [[ ! "$username" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
 fi
 
 # Validate SSH public key format (basic check)
-if [[ ! "$pub_key" =~ ^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521)[[:space:]] ]]; then
-    echo "Error: Invalid SSH public key format. Must start with ssh-rsa, ssh-ed25519, or ecdsa-sha2-*"
+if [[ ! "$pub_key" =~ ^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|sk-ssh-ed25519@openssh.com|sk-ecdsa-sha2-nistp256@openssh.com)[[:space:]] ]]; then
+    echo "Error: Invalid SSH public key format. Must start with ssh-rsa, ssh-ed25519, ecdsa-sha2-* or sk-*"
     exit 1
 fi
 
-if [[ $force == 0 ]] && [[ -d "/home/$username" ]]; then
-    echo "Error: User home directory already exists. (-f to force)"
+user_exists=0
+id "$username" &>/dev/null && user_exists=1
+
+# Admin group: sudo (Debian/Ubuntu) or wheel (Fedora, Arch, ...)
+sudo_group=sudo
+getent group sudo >/dev/null || sudo_group=wheel
+
+if [[ $force == 0 ]] && { [[ $user_exists == 1 ]] || [[ -d "/home/$username" ]]; }; then
+    echo "Error: User or home directory already exists. (-f to add the key to it)"
     exit 1
+fi
+
+if [[ $user_exists == 1 ]]; then
+    # -f on an existing user: never touch the password or the existing keys
+    home=$(getent passwd "$username" | cut -d: -f6)
+    echo "Existing user: $username ($home)"
+    sudo mkdir -p "$home/.ssh"
+    if ! sudo grep -qxF "$pub_key" "$home/.ssh/authorized_keys" 2>/dev/null; then
+        printf '%s\n' "$pub_key" | sudo tee -a "$home/.ssh/authorized_keys" >/dev/null
+        echo "Key added to $home/.ssh/authorized_keys"
+    else
+        echo "Key already in $home/.ssh/authorized_keys"
+    fi
+    sudo chmod 700 "$home/.ssh"
+    sudo chmod 600 "$home/.ssh/authorized_keys"
+    sudo chown -R "$username":"$username" "$home/.ssh"
+    if [[ $add_sudo == 1 ]]; then
+        echo "Sudo-ing user: \`$username\` (group $sudo_group)"
+        sudo usermod -a -G "$sudo_group" "$username"
+    fi
+    echo "Done."
+    exit 0
 fi
 
 echo "New Username: $username"
@@ -102,8 +141,22 @@ fi
 # Interactively asks for password
 # sudo adduser --gecos "$fullname,,,," $username
 
-# Create the new user and set the password
-sudo adduser --disabled-password --gecos "$fullname,,,," "$username"
+# Create the new user, then set the password
+if adduser --help 2>&1 | grep -q -- '--disabled-password'; then
+    # Debian's adduser (newer versions renamed --gecos to --comment)
+    if adduser --help 2>&1 | grep -q -- '--comment'; then
+        create=(adduser --disabled-password --comment "$fullname,,,," "$username")
+    else
+        create=(adduser --disabled-password --gecos "$fullname,,,," "$username")
+    fi
+else
+    # Fedora, Arch, ...: adduser is useradd or missing
+    create=(useradd -m -s /bin/bash -c "$fullname" "$username")
+fi
+if ! sudo "${create[@]}"; then
+    echo "Error: ${create[0]} failed" >&2
+    exit 1
+fi
 # Use here-string to safely pass password with special characters
 printf '%s:%s\n' "$username" "$password" | sudo chpasswd
 
@@ -126,6 +179,8 @@ sudo chmod 700 "/home/$username/.ssh"
 sudo chmod 600 "/home/$username/.ssh/authorized_keys"
 sudo chown -R "$username":"$username" "/home/$username/.ssh"
 
-echo "Sudo-ing user: \`$username\`"
-sudo usermod -a -G sudo "$username"
+if [[ $add_sudo == 1 ]]; then
+    echo "Sudo-ing user: \`$username\` (group $sudo_group)"
+    sudo usermod -a -G "$sudo_group" "$username"
+fi
 echo "Done."

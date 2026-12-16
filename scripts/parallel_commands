@@ -25,6 +25,7 @@ NOTES:
     - All commands will start immediately in parallel
     - The script waits for all commands to complete
     - Use Ctrl+C to terminate all parallel processes
+    - Exit status is 1 if any command failed
 
 EOF
 }
@@ -35,21 +36,37 @@ if [ $# -eq 0 ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
     exit 0
 fi
 
-# Initialize PID list
-PID_LIST=""
+# Job control: every command runs in its own process group, so Ctrl+C (which
+# goes to the foreground group, this script) can stop each command with all of
+# its children. Without it, commands started with & in a script ignore SIGINT.
+set -m
 
-# Set trap before starting processes
-trap "kill $PID_LIST 2>/dev/null" SIGINT
+pids=()
 
-for cmd in "$@"; do {
-  echo "Process \"$cmd\" started"
-  (eval "$cmd"; echo "Process \"$cmd\" completed") & pid=$!
-  PID_LIST+=" $pid";
-} done
+# Single quotes: expand the PID list when Ctrl+C is pressed, not now (empty)
+trap 'echo; echo "Stopping all commands"; for pid in "${pids[@]}"; do kill -TERM -- "-$pid" 2>/dev/null; done; exit 130' INT TERM
+
+for cmd in "$@"; do
+    echo "Process \"$cmd\" started"
+    (
+        eval "$cmd"
+        status=$?
+        echo "Process \"$cmd\" completed (exit $status)"
+        exit $status
+    ) &
+    pids+=($!)
+done
 
 echo "Parallel processes have started (Ctrl+C to kill all commands)"
 
-wait $PID_LIST
+failed=0
+for pid in "${pids[@]}"; do
+    wait "$pid" || failed=$((failed + 1))
+done
 
 echo
+if ((failed)); then
+    echo "All processes have completed ($failed failed)"
+    exit 1
+fi
 echo "All processes have completed"

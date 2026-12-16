@@ -22,7 +22,8 @@ function help {
     Note: Decryption automatically detects the cipher used (set via lock.sh --cipher).
 
     -d | --dir <directory>       Specify directory to unlock (default: \$DOT_FILES/secure)
-    --pull                       Pull from git repository before decryption
+    --pull                       git reset --hard + pull in the secure directory first
+                                 (discards local changes there)
     -h | --help                  Display this text
 
     [passphrase]                 Optional passphrase for non-interactive decryption
@@ -81,7 +82,7 @@ if [[ $OS == 'OSX' ]]; then
 fi
 
 if ! [[ -d "$SECURE" ]]; then
-    echo "$BOLD${RED}Error:$RESET$BOLD No secure directory detected: run './Dotfiles --decrypt' $RESET"
+    echo "$BOLD${RED}Error:$RESET$BOLD No secure directory: $SECURE (clone your secure repository there, or use -d)$RESET"
     exit 1
 fi
 

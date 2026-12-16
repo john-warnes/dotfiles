@@ -3,48 +3,40 @@
 if [[ -z "${1-}" ]] || [[ "$1" == "-h" ]] || [[ "$1" == "--help" ]]; then
   echo "USAGE: recurse.sh <command>"
   echo "  Will run <command> in the current working directory and also in all sub directories"
+  echo "  (hidden directories are skipped)"
   echo ""
   echo "  Wildcard support: quote glob patterns so the shell does not expand them early."
   echo "    Example: recurse.sh ls '*.txt'"
-  echo "    Example: recurse.sh grep -r 'pattern' '*.log'"
+  echo "    Example: recurse.sh grep -l 'pattern' '*.log'"
   exit 0
 fi
 
 set -o nounset         # Treat unset variables as an error
 
-start_dir=$(pwd)       # Starting point; it is important that you start at the right place
-dirs=$(find . -mindepth 1 -type d -not -path '*/.*') # Sub/directory tree, excluding hidden dirs
-
-# Detect if any argument contains unexpanded glob metacharacters (user must have quoted them)
+# Arguments with glob characters (quoted by the user) are expanded in each
+# directory; every other argument is passed through exactly, spaces included
 has_glob=false
+command_line=""
 for arg in "$@"; do
   if [[ "$arg" == *[\*\?\[]* ]]; then
     has_glob=true
-    break
+    command_line+=" $arg"
+  else
+    command_line+=" $(printf '%q' "$arg")"
   fi
 done
 
-# Save original IFS and restore it after
-OLD_IFS=${IFS-}
-IFS=$'\n'
-
-for dir in $dirs; do
+status=0
+# NUL-separated so directory names with spaces or newlines work; "." first
+while IFS= read -r -d '' dir; do
   echo ""
   echo "$dir"
-  if ! cd "$dir"; then
-    echo "ERROR: Unable to change to directory: $dir" >&2
-    continue
-  fi
   if $has_glob; then
-    if ! bash -c "$*"; then    # Run with glob expansion in the current dir
-      echo "ERROR: Command failed in: $dir" >&2
-    fi
+    # nullglob: a pattern with no match in this directory expands to nothing
+    ( cd "$dir" && bash -O nullglob -c "$command_line" )
   else
-    if ! "$@"; then            # Run the command
-      echo "ERROR: Command failed in: $dir" >&2
-    fi
-  fi
-  cd "$start_dir" || exit 1  # Go back to start, exit if fails
-done
+    ( cd "$dir" && "$@" )
+  fi || { echo "ERROR: Command failed in: $dir" >&2; status=1; }
+done < <(find . -type d -not -path '*/.*' -print0 | sort -z)
 
-IFS=$OLD_IFS
+exit $status

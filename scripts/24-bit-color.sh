@@ -8,6 +8,9 @@
 #   The background escape sequence is ^[48;2;<r>;<g>;<b>m
 #   <r> <g> <b> range from 0 to 255 inclusive.
 #   The escape sequence ^[0m returns output to default
+#
+#   This version separates the parameters with ':' (ITU T.416 style); the
+#   semicolon form most terminals support is in 24-bit-color_2.sh
 
 SEPARATOR=':'
 
@@ -56,7 +59,7 @@ done
 resetOutput
 
 echo -n "2: "
-for i in $(seq 255 128); do
+for i in $(seq 255 -1 128); do
     setBackgroundColor $i 0 0
     echo -en " "
 done
@@ -70,7 +73,7 @@ done
 resetOutput
 
 echo -n "4: "
-for i in $(seq 255 128); do
+for i in $(seq 255 -1 128); do
     setBackgroundColor 0 $i 0
     echo -n " "
 done
@@ -84,7 +87,7 @@ done
 resetOutput
 
 echo -n "6: "
-for i in $(seq 255 128); do
+for i in $(seq 255 -1 128); do
     setBackgroundColor 0 0 $i
     echo -n " "
 done
@@ -98,7 +101,7 @@ done
 resetOutput
 
 echo -n "8: "
-for i in $(seq 255 128); do
+for i in $(seq 255 -1 128); do
     setBackgroundColor $(rainbowColor $i)
     echo -n " "
 done

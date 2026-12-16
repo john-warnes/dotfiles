@@ -96,7 +96,10 @@ if [[ ! -d "$SECURE" ]]; then
 fi
 
 # Generate timestamp for filename
-TIMESTAMP=$(date +%Y-%m-%dT%H.%M.%S.%N | sed 's/\([0-9]\{4\}\)[0-9]*$/\1/')
+# Fraction of a second where date supports %N (GNU); BSD/macOS date prints "N"
+FRACTION=$(date +%N | cut -c1-4)
+[[ $FRACTION == *N* ]] && FRACTION=0000
+TIMESTAMP="$(date +%Y-%m-%dT%H.%M.%S).$FRACTION"
 SECURE_FILE="secure.${TIMESTAMP}.tar.xz"
 SECURE_GPG="secure.${TIMESTAMP}.tar.xz.gpg"
 
