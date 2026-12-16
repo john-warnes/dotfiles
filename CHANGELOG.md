@@ -5,6 +5,36 @@ All notable changes to the DotSetup project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.0] - 2026-12-16
+
+### Added
+- `user.env`: user information (`DOT_USER_NAME`, `_USER`, `_COMPANY`, `_EMAIL`, `_EDITOR`)
+  in shell syntax for scripts and plugins; read by `read_user_env()` (Python),
+  exported by `shell/autorun.sh` (bash/zsh) and loaded into `g:dot_user` by `vim/vimrc`
+- `--status` shows the saved user name and email
+- zsh completion (`compinit`, with Homebrew `site-functions`) unless a framework already ran it
+- Git prompt for zsh via an `add-zsh-hook` precmd hook, with virtualenv, colors and path truncation
+- Git prompt and bash-completion lookup for macOS (Xcode Command Line Tools, Xcode, Homebrew)
+- `zsh` recommended version (5.8) for the `--status` shell check
+- tmux: fall back to `screen-256color` when the `tmux-256color` terminfo entry is missing (older macOS)
+
+### Changed
+- `vim/user.vim` replaced by `user.env`; an existing `vim/user.vim` is migrated on the next
+  install and removed (it is backed up first)
+- `--skip-user` fills missing git name/email/editor from `user.env`
+- `shell/autorun.sh` detects the running shell (`$ZSH_VERSION`/`$BASH_VERSION`) instead of `$SHELL`
+- Flutter completion is loaded only in bash and no longer warns when flutter is not installed
+- `DotSetup`/`install.sh` resolve their own path without `readlink -f` (macOS < 12.3)
+- `cdmount` alias goes to `/Volumes` on macOS
+
+### Fixed
+- Nested shells and new tmux panes skipped all shell setup (aliases, prompt, history,
+  completion) because the "already loaded" guard was an exported variable
+- `PATH` no longer gets `$DOT_FILES/scripts` added twice in nested shells
+- zsh prompt replaced any existing `precmd()` function (e.g. VS Code shell integration)
+- Flutter completion did nothing in bash 3.2 (`source <(...)`)
+- `jvim`/`jnvim` aliases pointed at the old `~/.vim/bundle/jvim` path
+
 ## [4.1.0] - 2026-12-16
 
 ### Added
