@@ -89,7 +89,8 @@ SETTINGS: Dict[str, Any] = {
     # DotSetup Script Version
     "version": "4.0.4",
     # Directories
-    "dotfiles": "~/dotfiles",
+    # Note: the dotfiles directory is wherever this script lives (SYSTEM.script_dir);
+    # that path is what gets exported as DOT_FILES.
     # Note: backup_path will be set dynamically in collect_system_data() to use script_dir
     "backup_path": None,
     # Recommended Versions
@@ -483,11 +484,24 @@ def display_system_data() -> None:
     ])
 
     # Locations section
+    # DOT_FILES as seen by the current shell vs. the path an install would export
+    env_dot_files = os.environ.get("DOT_FILES")
+    if not env_dot_files:
+        dot_files_line = f"{Colors.RED}✗{Colors.RESET} DOT_FILES:  not set {Colors.YELLOW}! Run --install{Colors.RESET}"
+    elif Path(env_dot_files).expanduser().resolve() == SYSTEM.script_dir.resolve():
+        dot_files_line = f"{Colors.GREEN}✓{Colors.RESET} DOT_FILES:  {env_dot_files}"
+    else:
+        dot_files_line = (
+            f"{Colors.RED}✗{Colors.RESET} DOT_FILES:  {env_dot_files}"
+            f"{Colors.YELLOW} ! Expected {SYSTEM.script_dir}{Colors.RESET}"
+        )
+
     lines.extend([
         "\x01 LOCATIONS",
-        f"Home    :  {str(SYSTEM.home)}",
-        f"Dotfiles:  {SETTINGS['dotfiles']}",
-        f"Backup  :  {SETTINGS['backup_path']}",
+        f"Home     :  {str(SYSTEM.home)}",
+        f"Dotfiles :  {str(SYSTEM.script_dir)}",
+        f"Backup   :  {SETTINGS['backup_path']}",
+        dot_files_line,
     ])
 
     # Versions section
