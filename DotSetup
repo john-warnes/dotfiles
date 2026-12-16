@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+#
+# DotSetup - run DotSetup.py inside its own virtualenv.
+#
+# Checks for .venv next to this script, creates it if missing or stale
+# (e.g. after a system Python upgrade), installs requirements.txt into it,
+# activates it, then runs DotSetup.py with all arguments passed through.
+# Nothing is installed into the system Python.
+#
+# Usage:
+#   ./DotSetup --help
+#   ./DotSetup --install
+#   ./DotSetup --status
+#
+# Env:
+#   DOTSETUP_PYTHON   Python interpreter used to create the venv (default: python3)
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)"
+VENV_DIR="$SCRIPT_DIR/.venv"
+VENV_PY="$VENV_DIR/bin/python"
+REQUIREMENTS="$SCRIPT_DIR/requirements.txt"
+REQ_STAMP="$VENV_DIR/.requirements.installed"
+PYTHON="${DOTSETUP_PYTHON:-python3}"
+REQUIRED_VERSION="3.8"
+
+die() {
+    echo "Error: $*" >&2
+    exit 1
+}
+
+# Check Python version
+check_python_version() {
+    command -v "$PYTHON" &>/dev/null || die "Python 3 ($PYTHON) is not installed.
+Please install Python $REQUIRED_VERSION or higher to continue."
+
+    local python_version
+    python_version="$("$PYTHON" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+
+    if ! "$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 8) else 1)'; then
+        die "Python version $python_version is not supported.
+This script requires Python $REQUIRED_VERSION or higher."
+    fi
+
+    echo "Python version $python_version detected - OK"
+}
+
+# True if the venv exists and runs on the same Python major.minor as $PYTHON.
+# A venv breaks when the system Python is upgraded (e.g. 3.12 -> 3.14).
+venv_is_healthy() {
+    [[ -x "$VENV_PY" ]] || return 1
+    local want have
+    want="$("$PYTHON" -c 'import sys; print(sys.version_info[:2])')"
+    have="$("$VENV_PY" -c 'import sys; print(sys.version_info[:2])' 2>/dev/null)" || return 1
+    [[ "$want" == "$have" ]]
+}
+
+create_venv() {
+    echo "Creating virtualenv in $VENV_DIR"
+    rm -rf "$VENV_DIR"
+
+    if "$PYTHON" -m venv "$VENV_DIR" &>/dev/null; then
+        return 0
+    fi
+    rm -rf "$VENV_DIR"
+
+    # Debian/Ubuntu ship venv without ensurepip unless python3-venv is installed
+    if command -v uv &>/dev/null; then
+        echo "'$PYTHON -m venv' failed; falling back to uv"
+        uv venv --quiet --python "$(command -v "$PYTHON")" "$VENV_DIR" && return 0
+        rm -rf "$VENV_DIR"
+    fi
+
+    local pyver
+    pyver="$("$PYTHON" -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
+    die "could not create a virtualenv with $PYTHON.
+On Debian/Ubuntu install the venv module first:
+    sudo apt install python${pyver}-venv
+(or install uv: https://docs.astral.sh/uv/)"
+}
+
+install_requirements() {
+    # Skip when requirements.txt is unchanged since the last successful install
+    if [[ -f "$REQ_STAMP" ]] && cmp -s "$REQUIREMENTS" "$REQ_STAMP"; then
+        return 0
+    fi
+
+    echo "Installing Python requirements into $VENV_DIR"
+    if "$VENV_PY" -m pip --version &>/dev/null; then
+        "$VENV_PY" -m pip install --quiet --disable-pip-version-check -r "$REQUIREMENTS"
+    elif command -v uv &>/dev/null; then
+        # venvs made by uv have no pip
+        uv pip install --quiet --python "$VENV_PY" -r "$REQUIREMENTS"
+    else
+        die "the virtualenv has no pip and uv is not available. Delete $VENV_DIR and retry."
+    fi
+
+    cp "$REQUIREMENTS" "$REQ_STAMP"
+}
+
+check_python_version >&2
+venv_is_healthy || create_venv
+install_requirements
+
+# shellcheck disable=SC1091
+source "$VENV_DIR/bin/activate"
+exec python "$SCRIPT_DIR/DotSetup.py" "$@"

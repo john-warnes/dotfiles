@@ -14,8 +14,9 @@ secure
 # local backups
 backup
 
-# option venv
+# Python virtualenvs (./DotSetup creates .venv for DotSetup.py)
 venv
+.venv
 
 # Old scripts
 scripts/old
