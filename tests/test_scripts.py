@@ -240,18 +240,18 @@ class CreateUsersTest(ScriptTestCase):
             groups = subprocess.run(["id", "-Gn", user], capture_output=True, text=True).stdout.split()
             self.assertNotIn("sudo", groups)
 
-    def test_create_sh_user_force_keeps_password(self):
+    def test_create_ssh_user_force_keeps_password(self):
         key1 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFirstTestKey one@test"
         key2 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISecondTestKey two@test"
-        self.assertOk(self.script("create_sh_user.sh", "dtcarol", "Carol T", key1))
+        self.assertOk(self.script("create_ssh_user.sh", "dtcarol", "Carol T", key1))
         shadow = lambda: [l for l in Path("/etc/shadow").read_text().splitlines() if l.startswith("dtcarol:")]
         before = shadow()
-        self.assertNotEqual(self.script("create_sh_user.sh", "dtcarol", "Carol T", key2).returncode, 0)
-        self.assertOk(self.script("create_sh_user.sh", "-f", "dtcarol", "Carol T", key2))
+        self.assertNotEqual(self.script("create_ssh_user.sh", "dtcarol", "Carol T", key2).returncode, 0)
+        self.assertOk(self.script("create_ssh_user.sh", "-f", "dtcarol", "Carol T", key2))
         self.assertEqual(shadow(), before, "-f must not change the password")
         keys = Path("/home/dtcarol/.ssh/authorized_keys").read_text().splitlines()
         self.assertEqual(keys, [key1, key2])
-        self.assertOk(self.script("create_sh_user.sh", "--no-sudo", "dtdan", "Dan T", key1))
+        self.assertOk(self.script("create_ssh_user.sh", "--no-sudo", "dtdan", "Dan T", key1))
         groups = subprocess.run(["id", "-Gn", "dtdan"], capture_output=True, text=True).stdout.split()
         self.assertFalse({"sudo", "wheel"} & set(groups))
         carol = subprocess.run(["id", "-Gn", "dtcarol"], capture_output=True, text=True).stdout.split()

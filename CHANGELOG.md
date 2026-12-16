@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `24-bit-color.sh` uses the semicolon form (`48;2;R;G;B`) by default and numbers its rows
 - `showColors.sh` renamed to `showPalette.sh`; fills the terminal width (as many
   entries per line as fit) unless a column count is given
+- `create_sh_user.sh` renamed to `create_ssh_user.sh`
 
 ### Removed
 - `24-bit-color_2.sh`: merged into `24-bit-color.sh`

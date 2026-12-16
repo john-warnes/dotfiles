@@ -291,7 +291,7 @@ they can be run by name from anywhere. Run any of them with `-h` for its options
 | Script | What it does |
 |--------|--------------|
 | `open_ports.sh` | Lists listening TCP/UDP ports with the program and PID behind each (`ss`, plus `lsof` if installed; on macOS only the `lsof` part). Run with `sudo` to see every process |
-| `create_sh_user.sh <user> '<full name>' '<ssh public key>'` | Creates a user for SSH key login with a random password (saved in the user's `~/password.txt`) or `-p` to type one, and adds them to `sudo` (`wheel` on Fedora/Arch; `--no-sudo` to skip). `-f` adds the key to an existing user without changing their password |
+| `create_ssh_user.sh <user> '<full name>' '<ssh public key>'` | Creates a user for SSH key login with a random password (saved in the user's `~/password.txt`) or `-p` to type one, and adds them to `sudo` (`wheel` on Fedora/Arch; `--no-sudo` to skip). `-f` adds the key to an existing user without changing their password |
 | `CreateUsersLinux.sh [user]` | Creates one user with your supplementary groups (including sudo), or, without an argument, every user in `CreateUsersLinux.list` in the current directory (without sudo/adm/wheel). Each gets a random password, printed once, to change at first login |
 | `CreateUsersLinux.list` | Example user list for `CreateUsersLinux.sh` (one name per line, `#` comments) |
 
