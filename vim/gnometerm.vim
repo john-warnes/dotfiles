@@ -1,7 +1,7 @@
 "=================================================================
 " Gnome-Terminal ONLY {
 "=================================================================
-" <F7> cycle though mono powerline fonts
+" <F8> cycle though mono powerline fonts
 let g:powerlineFonts= [
             \'DejaVu Sans Mono for Powerline',
             \'Droid Sans Mono for Powerline',
@@ -30,14 +30,28 @@ if has('gui_running')
 endif
 
 function! GnomeTermSetFont()
-    call system ("dconf write /org/gnome/terminal/legacy/profiles:/:b1dcc9dd-5262-4d8d-a863-c897e6d979b9/font \"\'" . g:font . ' ' . g:fontsize . "\'\"")
+    if !executable('dconf')
+        return
+    endif
+    " Use the default gnome-terminal profile (was hard-coded to one machine's UUID)
+    let l:profile = trim(system('dconf read /org/gnome/terminal/legacy/profiles:/default'), "' \n")
+    if empty(l:profile)
+        " 'default' is unset when there is only one profile: use the first one listed
+        let l:listed = filter(systemlist('dconf list /org/gnome/terminal/legacy/profiles:/'), 'v:val =~# "^:.*/$"')
+        if empty(l:listed)
+            return
+        endif
+        let l:profile = l:listed[0][1:-2]
+    endif
+    call system('dconf write /org/gnome/terminal/legacy/profiles:/:' . l:profile . '/font '
+                \ . shellescape("'" . g:font . ' ' . g:fontsize . "'"))
 endfunction
 
 function! GnomeTermCycleFont()
     call add(g:powerlineFonts, g:font)
     let g:font = get(g:powerlineFonts,0,'mono')
     let g:powerlineFonts=g:powerlineFonts[1:]
-    call system ("dconf write /org/gnome/terminal/legacy/profiles:/:b1dcc9dd-5262-4d8d-a863-c897e6d979b9/font \"\'" . g:font . ' ' . g:fontsize . "\'\"")
+    call GnomeTermSetFont()
     echom g:font
 endfunction
 

@@ -73,7 +73,8 @@ execute 'source ' . s:path . '/' . 'gnometerm.vim'
 " TagBar - Requires Exuberant Ctags
 "=================================================================
 let g:tagbar_width = 30             " width of tagnar window
-nnoremap <C-t> :TagbarToggle<CR>    " Toggle Tagbar with Ctrl-T
+" Toggle Tagbar with Ctrl-T (a trailing comment would become part of the mapping)
+nnoremap <C-t> :TagbarToggle<CR>
 
 "=================================================================
 " gruvbox Color Scheme Options
@@ -86,12 +87,8 @@ execute 'source ' . s:path . '/' . 'gruvbox_options.vim'
 "=================================================================
 " cTags Command '<Leader>t' {
 "=================================================================
-nnoremap <Leader>t
-            \ :silent execute '!(rm tags)'<CR>
-            \ :silent execute '!(ctags-exuberant -R -f %:p:h/tags *)&'<CR>
-            \ :redraw!<CR>
-            \ :echom 'Generated cTags'<CR>
-            \ execute 'set tags=./tags;~/.vim/tags;tags;'
+" Regenerates ./tags for the current working directory (Universal Ctags: `ctags`)
+nnoremap <silent> <Leader>t :silent !ctags -R -f tags .<CR>:redraw!<CR>:echom 'Generated cTags'<CR>
 set tags=./tags;~/.vim/tags;tags;
 "} ===
 
@@ -135,7 +132,7 @@ else " No true color. Hope term has 256 colors
 endif
 
 if ($TERM ==? 'linux')
-    " If Term is linux then we are in a 9 color environment
+    " If Term is linux then we are in an 8 color environment
     let g:gruvbox_italic=0
     set t_Co=8
 endif
@@ -210,9 +207,11 @@ if exists('&belloff')
 endif
 
 set scrolloff=1                " Use a 1 line (horizontal) scroll offset
-set sidescrolloff=10           " Use a 5 column (virtual) scroll offset
+set sidescrolloff=10           " Use a 10 column (virtual) scroll offset
 set virtualedit=onemore        " Allow you to move the cursor to the newline
-set termencoding=utf-8         " Lets try using Unicode
+if !has('nvim')
+    set termencoding=utf-8     " Lets try using Unicode (option removed in Neovim)
+endif
 "} ===
 
 
@@ -291,7 +290,8 @@ nnoremap <Leader>m <Esc>:tabnext<CR>
 " Sort visual mode selected lines
 vnoremap <Leader>s :sort<CR>
 
-nnoremap <C-n> <Esc>:nohl<CR>   " Remove highlight from search
+" Remove highlight from search
+nnoremap <C-n> <Esc>:nohl<CR>
 
 " mac os make <FN+Arrows> work as CTRL+Arrows
 if has('macunix')
