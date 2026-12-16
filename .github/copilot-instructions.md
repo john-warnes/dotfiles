@@ -73,10 +73,10 @@ This is a cross-platform dotfiles management system for Linux and macOS, written
 ## Project-Specific Conventions
 
 ### Version Handling
-- **Recommended versions** defined in `SETTINGS["recommended"]` dict
-- Version comparison uses `packaging.version.parse()` for semantic versioning
-- Visual indicators: `✓` (meets/exceeds), `✗` (below recommendation)
-- Example: vim 8.2 vs recommended 8.0 → ✓
+- `SETTINGS["versions"]` holds, per tool, `minimum` (oldest version that works, tested where the comment says so), `recommended`, and `required` (missing tool is an error)
+- `--status` (`display_system_data()`): `✓` >= recommended, yellow `!` >= minimum, red `✗` below minimum or required tool missing, dim `-` optional tool not installed, `?` unparsable
+- The version shown/compared is the first dotted number in the tool's output (`9.6p1` -> 9.6, `next-3.6` -> 3.6), compared with `packaging.version.parse()`
+- The shell row uses the running login shell's entry (`bash` or `zsh`)
 
 ### Backup System
 - **Location**: `~/dotfiles/backup/YYYYMMDD_HHMMSS/`
@@ -169,16 +169,12 @@ Edit `collect_system_data()` function to:
 - Detect new tools: Add version check similar to existing patterns
 - Update OS detection: Modify OS-specific blocks (Linux/Darwin/Windows)
 
-### Updating Recommended Versions
-Modify `SETTINGS["recommended"]` dict at top of DotSetup.py:
+### Updating Minimum/Recommended Versions
+Edit `SETTINGS["versions"]` at the top of DotSetup.py, keep the comment saying why/what was tested, and update the table in README "Prerequisites":
 ```python
-"recommended": {
-    "vim": "8.0",
-    "nvim": "0.7.0",
-    "tmux": "3.0",
-    ...
-}
+"tmux": {"minimum": "2.6", "recommended": "3.2"},
 ```
+Only lower a `minimum` after testing that version (e.g. an Ubuntu container with the distro package). Raising it means dropping support: check the Python minimum against `REQUIRED_VERSION` in `DotSetup`.
 
 ### Version Management (CRITICAL)
 **When updating the version number in DotSetup.py:**
@@ -212,9 +208,10 @@ Modify `SETTINGS["recommended"]` dict at top of DotSetup.py:
 
 ### Version Compatibility
 - **Python**: Requires 3.8+ (`from __future__ import annotations` keeps newer type-hint syntax working on 3.8/3.9)
-- **Vim**: 7.4+ loads without plugins; plugins need 8.0+ (`+job +packages`)
-- **Neovim**: recommends 0.7.0+
-- **Tmux**: adapts for 2.1 / 2.2 / 2.9 / 3.0 / 3.2 differences; recommends 3.0+
+- **Vim**: 8.0+ (`+job +packages`); 7.4 loads without plugins. Avoid newer Vim functions without a fallback (e.g. `trim()` needs 8.0.1630)
+- **Neovim**: 0.2.2+ tested
+- **Tmux**: 2.6+ tested; adapts for 2.1 / 2.2 / 2.9 / 3.0 / 3.2 differences. Quote keys containing a backslash (`'\'`, `'C-\'`); `send-keys C-\` escaping differs before/after 3.0
+- **Matrix test**: Ubuntu 18.04/20.04/22.04 Docker images cover the minimums (vim 8.0-8.2, nvim 0.2-0.6, tmux 2.6-3.2, zsh 5.4-5.8, gpg 2.2); `bash:3.2` and `python:3.8` images cover macOS bash and the Python minimum
 
 ## Important Patterns
 

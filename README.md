@@ -14,10 +14,25 @@ Personal configuration files for Linux and macOS development environments.
 
 ### Prerequisites
 
-- Python 3.8+ with the `venv` module (Debian/Ubuntu: `sudo apt install python3-venv`), or [uv](https://docs.astral.sh/uv/)
+- Python with the `venv` module (Debian/Ubuntu: `sudo apt install python3-venv`), or [uv](https://docs.astral.sh/uv/)
 - Git
-- Vim 8.0+ or Neovim 0.7.0+ (recommended)
-- Tmux 3.0+ (recommended)
+- Optional: Vim or Neovim, tmux, zsh, gpg (for `scripts/lock.sh`)
+
+| Tool | Minimum (works) | Recommended | Notes |
+|------|-----------------|-------------|-------|
+| Python | 3.8 | 3.11 | Runs `DotSetup.py`; 3.11 is the oldest with security support |
+| Git | 2.17 | 2.17 | Required |
+| Vim | 8.0 | 9.0 | Plugins need `+job +packages` |
+| Neovim | 0.2.2 | 0.9 | |
+| tmux | 2.6 | 3.2 | 3.2+ uses the `RGB` terminal feature for true color |
+| bash | 3.2 | 5.0 | macOS system bash works |
+| zsh | 5.4 | 5.8 | macOS default |
+| OpenSSH | 5.6 | 9.6 | `ControlPersist`; 9.6 fixes the Terrapin attack |
+| GnuPG | 2.2 | 2.4 | 2.2 is end-of-life |
+
+Minimums were tested on Ubuntu 18.04/20.04/22.04, bash 3.2 and Python 3.8 containers.
+`./DotSetup --status` checks your versions: ✓ recommended, `!` works but upgrade
+suggested, ✗ below the minimum (or a required tool is missing).
 
 ### Installation
 

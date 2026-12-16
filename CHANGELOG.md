@@ -5,6 +5,31 @@ All notable changes to the DotSetup project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.4.0] - 2026-12-16
+
+### Added
+- `SETTINGS["versions"]`: separate `minimum` (oldest working, tested on Ubuntu
+  18.04/20.04/22.04, bash 3.2 and Python 3.8 containers) and `recommended` version per tool
+- `--status` checks Python and git (required) as well; shows `✓` recommended, `!` works
+  but upgrade suggested, `✗` below minimum or required tool missing, `-` optional tool
+  not installed
+
+### Changed
+- Recommended versions: Vim 9.0 (was 8.0), Neovim 0.9 (was 0.7), tmux 3.2 (was 3.0),
+  bash 5.0 (was 5.2.1), GnuPG 2.4 (was 2.4.4), Python 3.11 (new); OpenSSH stays 9.6
+- Minimums: Python 3.8, git 2.17, Vim 8.0, Neovim 0.2.2, tmux 2.6, bash 3.2, zsh 5.4,
+  OpenSSH 5.6, GnuPG 2.2
+- Versions are read as the first dotted number (`next-3.6` -> 3.6, `9.6p1` -> 9.6)
+
+### Fixed
+- tmux: `Ctrl-\` (vim-tmux-navigator "previous pane") never reached Vim on tmux 3.x;
+  the binding now uses the escaping each tmux version needs
+- tmux < 3.0 rejected the `\` split key and the `Ctrl-\` binding (unknown key)
+- vim: gnome-terminal font cycling used `trim()`, which needs Vim 8.0.1630+
+
+### Removed
+- `SETTINGS["recommended"]` (replaced by `SETTINGS["versions"]`)
+
 ## [4.3.0] - 2026-12-16
 
 ### Added
