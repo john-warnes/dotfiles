@@ -79,7 +79,10 @@ class SystemData:
     os_codename: Optional[str]
     shell: Optional[str]
     version: Dict[str, Optional[str]] = field(
-        default_factory=lambda: {"shell": None, "vim": None, "nvim": None, "tmux": None, "ssh": None, "gpg": None}
+        default_factory=lambda: {
+            "python": None, "git": None, "shell": None, "vim": None,
+            "nvim": None, "tmux": None, "ssh": None, "gpg": None,
+        }
     )
 
 
@@ -106,15 +109,32 @@ SETTINGS: Dict[str, Any] = {
     # that path is what gets exported as DOT_FILES.
     # Note: backup_path will be set dynamically in collect_system_data() to use script_dir
     "backup_path": None,
-    # Recommended Versions
-    "recommended": {
-        "vim": "8.0",
-        "nvim": "0.7.0",
-        "tmux": "3.0",
-        "ssh": "9.6",  # 9.6p1
-        "gpg": "2.4.4",
-        "shell": "5.2.1",  # bash: 5.2.21(1)-release (used for any shell not listed)
-        "zsh": "5.8",
+    # Tool versions checked by --status.
+    #   minimum:     oldest version these dotfiles work with (tested where noted);
+    #                below it --status shows a red ✗
+    #   recommended: suggested version; between minimum and recommended --status
+    #                shows a yellow ! (works, upgrade suggested), at or above it ✓
+    #   required:    missing tool is an error (others are optional)
+    # Keep README "Prerequisites" and the Python check in DotSetup in sync.
+    "versions": {
+        # DotSetup.py itself; 3.11 is the oldest Python still receiving security fixes
+        "python": {"minimum": "3.8", "recommended": "3.11", "required": True},
+        # minpac clones, `git config --file`, git prompt; tested 2.17
+        "git": {"minimum": "2.17", "recommended": "2.17", "required": True},
+        # Plugins need +job +packages (8.0); tested 8.0.1453, 8.1, 8.2, 9.1
+        "vim": {"minimum": "8.0", "recommended": "9.0"},
+        # Tested 0.2.2, 0.4.3, 0.6.1, 0.11; 0.9 is the oldest in current LTS distros
+        "nvim": {"minimum": "0.2.2", "recommended": "0.9.0"},
+        # Tested 2.6, 3.0a, 3.2a, 3.6; 3.2+ uses the RGB terminal feature for true color
+        "tmux": {"minimum": "2.6", "recommended": "3.2"},
+        # Shell setup works in macOS bash 3.2 (tested 3.2, 4.4, 5.0, 5.1, 5.3)
+        "bash": {"minimum": "3.2", "recommended": "5.0"},
+        # Tested 5.4.2, 5.8, 5.9; 5.8 is the macOS default
+        "zsh": {"minimum": "5.4", "recommended": "5.8"},
+        # ControlPersist (multiplexing) needs 5.6; 9.6 fixes the Terrapin attack
+        "ssh": {"minimum": "5.6", "recommended": "9.6"},
+        # lock.sh/unlock.sh symmetric encryption; tested 2.2.4+; 2.2 is end-of-life
+        "gpg": {"minimum": "2.2", "recommended": "2.4"},
     },
 }
 
@@ -430,6 +450,16 @@ def collect_system_data() -> None:
     except (subprocess.CalledProcessError, FileNotFoundError, IndexError):
         SYSTEM.version["ssh"] = None
 
+    # Python (the interpreter running DotSetup.py, i.e. the venv's)
+    SYSTEM.version["python"] = platform.python_version()
+
+    # git version: "git version 2.43.0" (Apple: "git version 2.39.3 (Apple Git-146)")
+    try:
+        git_output = subprocess.check_output(["git", "--version"]).decode("utf-8", "replace").split()
+        SYSTEM.version["git"] = git_output[2] if len(git_output) > 2 else None
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        SYSTEM.version["git"] = None
+
     # GPG version
     try:
         SYSTEM.version["gpg"] = (
@@ -455,24 +485,33 @@ def display_system_data() -> None:
     if SYSTEM is None:
         return
 
-    def version_line(name, version, recommended, v_pad: int = 0, r_pad: int | None = 0) -> str:
-        current = False
-        if version:
-            version = version.split("p")[0].split("-")[0].split("(")[0]
-            try:
-                current = parse_version(version) >= parse_version(recommended)
-            except InvalidVersion:
-                # e.g. tmux "next-3.4" or shell error text instead of a version
-                current = False
-        else:
-            version = "Not detected"
-        if current:
-            return f"{Colors.GREEN}✓{Colors.RESET} {name}:  {version:{v_pad}}"
-        else:
-            return (
-                f"{Colors.RED}✗{Colors.RESET} {name}:  {version:{v_pad}}"
-                f"{Colors.YELLOW} ! Expected >= {recommended:{r_pad}}{Colors.RESET}"
-            )
+    def version_line(label: str, tool: str, version: Optional[str]) -> str:
+        """✓ >= recommended, yellow ! >= minimum, red ✗ below minimum or missing (if required)."""
+        spec = SETTINGS["versions"].get(tool)
+        if spec is None:
+            return f"  {label}:  {version or 'Not detected'}"
+        minimum, recommended = spec["minimum"], spec["recommended"]
+
+        if not version:
+            if spec.get("required"):
+                return f"{Colors.RED}✗{Colors.RESET} {label}:  {'Not found':6}{Colors.RED} ! Required >= {minimum}{Colors.RESET}"
+            return f"{Colors.DIM}- {label}:  not installed (optional){Colors.RESET}"
+
+        # First dotted number: "9.6p1" -> 9.6, "5.2.21(1)-release" -> 5.2.21,
+        # tmux "next-3.6" -> 3.6, "3.3a" -> 3.3
+        match = re.search(r"\d+(?:\.\d+)*", version)
+        clean = match.group(0) if match else version
+        try:
+            parsed = parse_version(clean)
+        except InvalidVersion:
+            # e.g. tmux "next-3.4": can't compare, don't claim it is too old
+            return f"{Colors.YELLOW}?{Colors.RESET} {label}:  {clean:6}{Colors.YELLOW} ! Unknown version format{Colors.RESET}"
+
+        if parsed >= parse_version(recommended):
+            return f"{Colors.GREEN}✓{Colors.RESET} {label}:  {clean:6}"
+        if parsed >= parse_version(minimum):
+            return f"{Colors.YELLOW}!{Colors.RESET} {label}:  {clean:6}{Colors.YELLOW} ! Recommended >= {recommended}{Colors.RESET}"
+        return f"{Colors.RED}✗{Colors.RESET} {label}:  {clean:6}{Colors.RED} ! Unsupported, needs >= {minimum}{Colors.RESET}"
 
     # Build lines as a list for cleaner code
     lines = [
@@ -529,17 +568,14 @@ def display_system_data() -> None:
     lines.extend([
         "\x01 VERSIONS",
         f"Shell Name:  {SYSTEM.shell}",
-        version_line(
-            "shell   ",
-            SYSTEM.version["shell"],
-            SETTINGS["recommended"].get(SYSTEM.shell or "", SETTINGS["recommended"]["shell"]),
-            v_pad=6,
-        ),
-        version_line("Vim     ", SYSTEM.version["vim"], SETTINGS["recommended"]["vim"], v_pad=6),
-        version_line("NeoVim  ", SYSTEM.version["nvim"], SETTINGS["recommended"]["nvim"], v_pad=6),
-        version_line("Tmux    ", SYSTEM.version["tmux"], SETTINGS["recommended"]["tmux"], v_pad=6),
-        version_line("SSH     ", SYSTEM.version["ssh"], SETTINGS["recommended"]["ssh"], v_pad=6),
-        version_line("GPG     ", SYSTEM.version["gpg"], SETTINGS["recommended"]["gpg"], v_pad=6),
+        version_line(f"{(SYSTEM.shell or 'shell'):8}", SYSTEM.shell or "", SYSTEM.version["shell"]),
+        version_line("Python  ", "python", SYSTEM.version["python"]),
+        version_line("Git     ", "git", SYSTEM.version["git"]),
+        version_line("Vim     ", "vim", SYSTEM.version["vim"]),
+        version_line("NeoVim  ", "nvim", SYSTEM.version["nvim"]),
+        version_line("Tmux    ", "tmux", SYSTEM.version["tmux"]),
+        version_line("SSH     ", "ssh", SYSTEM.version["ssh"]),
+        version_line("GPG     ", "gpg", SYSTEM.version["gpg"]),
     ])
 
     box_draw(lines, title="OS")
