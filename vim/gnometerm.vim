@@ -34,7 +34,8 @@ function! GnomeTermSetFont()
         return
     endif
     " Use the default gnome-terminal profile (was hard-coded to one machine's UUID)
-    let l:profile = trim(system('dconf read /org/gnome/terminal/legacy/profiles:/default'), "' \n")
+    " Strip quotes/whitespace (not trim(): that needs Vim 8.0.1630+)
+    let l:profile = substitute(system('dconf read /org/gnome/terminal/legacy/profiles:/default'), "^['[:space:]]*\\|['[:space:]]*$", '', 'g')
     if empty(l:profile)
         " 'default' is unset when there is only one profile: use the first one listed
         let l:listed = filter(systemlist('dconf list /org/gnome/terminal/legacy/profiles:/'), 'v:val =~# "^:.*/$"')
