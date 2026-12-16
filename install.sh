@@ -8,7 +8,20 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)"
+# Directory of this script, following symlinks. No `readlink -f`: macOS < 12.3
+# does not have it, and macOS runs this with bash 3.2.
+script_dir() {
+    local path="$1" target
+    while [ -L "$path" ]; do
+        target="$(readlink "$path")"
+        case "$target" in
+            /*) path="$target" ;;
+            *) path="$(dirname "$path")/$target" ;;
+        esac
+    done
+    cd -P "$(dirname "$path")" && pwd
+}
+SCRIPT_DIR="$(script_dir "${BASH_SOURCE[0]}")"
 
 if [[ $# -eq 0 ]]; then
     set -- --skip-user
