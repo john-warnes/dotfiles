@@ -170,10 +170,14 @@ class SmallScriptsTest(ScriptTestCase):
         self.assertEqual(proc.out.strip(), "[]", "no colors without a terminal, no banner when sourced")
 
     def test_24_bit_color_rows_are_all_drawn(self):
-        for name in ("24-bit-color.sh", "24-bit-color_2.sh"):
-            lines = self.script(name).out.splitlines()
-            self.assertEqual(len(lines), 8, name)
-            self.assertTrue(all(line.count(" ") >= 100 for line in lines), f"{name}: an empty row")
+        for args, code in (([], "\x1b[48;2;255;0;0m"), (["--colon"], "\x1b[48:2::255:0:0m")):
+            proc = self.script("24-bit-color.sh", *args)
+            self.assertOk(proc)
+            lines = proc.out.splitlines()
+            self.assertEqual(len(lines), 8, args)
+            self.assertTrue(all(line.count(" ") == 129 for line in lines), f"{args}: a row is not 128 cells")
+            self.assertIn(code, proc.stdout, args)
+        self.assertNotEqual(self.script("24-bit-color.sh", "--bad").returncode, 0)
 
     def test_show_colors(self):
         proc = self.script("showColors.sh", "8")

@@ -1,108 +1,74 @@
 #!/usr/bin/env bash
-
-# This file was originally taken from iterm2 https://github.com/gnachman/iTerm2/blob/master/tests/24-bit-color.sh
+# Draw 24-bit (true color) gradients to check that the terminal, and tmux
+# inside it, shows true color. Smooth gradients: true color works. Visible
+# bands or steps: the colors are reduced to the 256-color palette.
 #
-#   This file echoes four gradients with 24-bit color codes
-#   to the terminal to demonstrate their functionality.
-#   The foreground escape sequence is ^[38;2;<r>;<g>;<b>m
-#   The background escape sequence is ^[48;2;<r>;<g>;<b>m
-#   <r> <g> <b> range from 0 to 255 inclusive.
-#   The escape sequence ^[0m returns output to default
+#   24-bit-color.sh           ESC[48;2;R;G;Bm   semicolons: what nearly every
+#                                               program (Vim, tmux...) sends
+#   24-bit-color.sh --colon   ESC[48:2::R:G:Bm  ITU T.416 colon form (the empty
+#                                               field is the color space ID)
 #
-#   This version separates the parameters with ':' (ITU T.416 style); the
-#   semicolon form most terminals support is in 24-bit-color_2.sh
+# Based on https://github.com/gnachman/iTerm2/blob/master/tests/24-bit-color.sh
 
-SEPARATOR=':'
+case "${1-}" in
+"") FORMAT='\033[48;2;%d;%d;%dm' ;;
+--colon) FORMAT='\033[48:2::%d:%d:%dm' ;;
+*)
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    [[ $1 == -h || $1 == --help ]] && exit 0
+    exit 1
+    ;;
+esac
 
 setBackgroundColor() {
-    echo -en "\x1b[48${SEPARATOR}2${SEPARATOR}$1${SEPARATOR}$2${SEPARATOR}$3""m"
+    # shellcheck disable=SC2059
+    printf "$FORMAT" "$1" "$2" "$3"
 }
 
 resetOutput() {
-    echo -en "\x1b[0m\n"
+    printf '\033[0m\n'
 }
 
-# Gives a color $1/255 % along HSV
-# Who knows what happens when $1 is outside 0-255
-# Echoes "$red $green $blue" where
-# $red $green and $blue are integers
-# ranging between 0 and 255 inclusive
+# Color $1 (0-255) along the HSV hue circle, as "red green blue" (0-255 each)
 rainbowColor() {
-    let h=$1/43
-    let f=$1-43*$h
-    let t=$f*255/43
-    let q=255-t
-
-    if [ $h -eq 0 ]; then
-        echo "255 $t 0"
-    elif [ $h -eq 1 ]; then
-        echo "$q 255 0"
-    elif [ $h -eq 2 ]; then
-        echo "0 255 $t"
-    elif [ $h -eq 3 ]; then
-        echo "0 $q 255"
-    elif [ $h -eq 4 ]; then
-        echo "$t 0 255"
-    elif [ $h -eq 5 ]; then
-        echo "255 0 $q"
-    else
-        # execution should never reach here
-        echo "0 0 0"
-    fi
+    local h=$(($1 / 43)) f t q
+    f=$(($1 - 43 * h))
+    t=$((f * 255 / 43))
+    q=$((255 - t))
+    case $h in
+    0) echo "255 $t 0" ;;
+    1) echo "$q 255 0" ;;
+    2) echo "0 255 $t" ;;
+    3) echo "0 $q 255" ;;
+    4) echo "$t 0 255" ;;
+    5) echo "255 0 $q" ;;
+    *) echo "0 0 0" ;;
+    esac
 }
 
-echo -n "1: "
-for i in $(seq 0 127); do
-    setBackgroundColor $i 0 0
-    echo -en " "
-done
-resetOutput
+# gradient LABEL COLOR FROM TO: one row of 128 cells, COLOR = red|green|blue|rainbow
+gradient() {
+    local label=$1 color=$2 from=$3 to=$4 step=1 i
+    ((from > to)) && step=-1
+    printf '%s: ' "$label"
+    for ((i = from; ; i += step)); do
+        case $color in
+        red) setBackgroundColor "$i" 0 0 ;;
+        green) setBackgroundColor 0 "$i" 0 ;;
+        blue) setBackgroundColor 0 0 "$i" ;;
+        rainbow) setBackgroundColor $(rainbowColor "$i") ;;
+        esac
+        printf ' '
+        ((i == to)) && break
+    done
+    resetOutput
+}
 
-echo -n "2: "
-for i in $(seq 255 -1 128); do
-    setBackgroundColor $i 0 0
-    echo -en " "
-done
-resetOutput
-
-echo -n "3: "
-for i in $(seq 0 127); do
-    setBackgroundColor 0 $i 0
-    echo -n " "
-done
-resetOutput
-
-echo -n "4: "
-for i in $(seq 255 -1 128); do
-    setBackgroundColor 0 $i 0
-    echo -n " "
-done
-resetOutput
-
-echo -n "5: "
-for i in $(seq 0 127); do
-    setBackgroundColor 0 0 $i
-    echo -n " "
-done
-resetOutput
-
-echo -n "6: "
-for i in $(seq 255 -1 128); do
-    setBackgroundColor 0 0 $i
-    echo -n " "
-done
-resetOutput
-
-echo -n "7: "
-for i in $(seq 0 127); do
-    setBackgroundColor $(rainbowColor $i)
-    echo -n " "
-done
-resetOutput
-
-echo -n "8: "
-for i in $(seq 255 -1 128); do
-    setBackgroundColor $(rainbowColor $i)
-    echo -n " "
-done
-resetOutput
+gradient 1 red 0 127
+gradient 2 red 255 128
+gradient 3 green 0 127
+gradient 4 green 255 128
+gradient 5 blue 0 127
+gradient 6 blue 255 128
+gradient 7 rainbow 0 127
+gradient 8 rainbow 255 128

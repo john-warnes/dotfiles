@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - README: a description of every script in `scripts/`
 - `tests/test_scripts.py`: tests for the scripts (user creation only in containers)
-- `clean_dups.sh -n` (dry run); `create_sh_user.sh --no-sudo`; `RandomMAC_OSX.sh [interface]`
+- `clean_dups.sh -n` (dry run); `create_sh_user.sh --no-sudo`; `RandomMAC_OSX.sh [interface]`;
+  `24-bit-color.sh --colon`
 - `.gitignore`: Python bytecode caches (`__pycache__/`, `*.py[cod]`)
 
 ### Fixed
@@ -34,7 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and comments in values; leaked variables; did not work in zsh or on macOS
 - `colors.sh`: unset the color variables without a terminal, so `set -u` scripts
   crashed; printed its banner whenever the sourcing script had arguments
-- `24-bit-color.sh`: four of its eight gradients were empty (`seq 255 128`)
+- `24-bit-color.sh`: four of its eight gradients were empty (`seq 255 128`); the colon
+  form left out the color space field (`48:2::R:G:B`), so strict terminals misread it
 - `ssmontage.sh`: an option without a value looped forever; file names with spaces;
   help showed the wrong crop default; ImageMagick 7 (`magick montage`)
 - `adb_ss.sh`/`adb_tool.sh`: only found adb in `~/Android/Sdk` (now PATH,
@@ -49,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `lsof` part
 - `lock.sh`: archive names on macOS (no `date +%N`); `unlock.sh`: error message named a
   command that does not exist
+
+### Removed
+- `24-bit-color_2.sh`: merged into `24-bit-color.sh` (semicolon form by default,
+  `--colon` for the colon form)
 
 ## [4.5.0] - 2026-12-16
 
