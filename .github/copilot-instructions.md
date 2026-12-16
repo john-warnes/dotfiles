@@ -8,25 +8,32 @@ This is a cross-platform dotfiles management system for Linux and macOS, written
 - **Purpose**: Python-based dotfiles installer with backup/restore capabilities
 - **Key Features**: Symlink management, version checking, user configuration, timestamped backups
 - **Design Pattern**: Single monolithic script (~1000 lines) with clear function separation
-- **Dependencies**: `packaging` library for version comparison (pip3 install packaging)
+- **Dependencies**: `requirements.txt` (`packaging` for version comparison), installed into a private `.venv/` by the `DotSetup` wrapper, never into the system Python
+
+### Wrapper: DotSetup
+- Bash script that checks/creates `.venv/` (rebuilds it if the system Python was upgraded), installs `requirements.txt` when it changes, activates the venv, then runs `DotSetup.py` with all arguments passed through
+- Always run the installer via `./DotSetup <args>` rather than `python3 DotSetup.py`
 
 ### Installation Flow
 1. `collect_system_data()` - Detect OS, shell, installed tool versions
-2. `backup_all()` - Create timestamped backup in `backup/YYYYMMDD_HHMMSS/`
+2. `ensure_dotfiles_symlink()` - Make `~/dotfiles` point at the script directory
 3. `ask_user_data()` - Collect name, email, company (unless `--skip-user`)
-4. `create_user_vim()` - Generate `vim/user.vim` with user variables
-5. `create_user_git()` - Configure `git/gitconfig` with user info
-6. `create_folders()` - Ensure `~/.config/nvim/`, `~/.ssh/controlmasters/` exist
-7. `install_minpac()` - Clone minpac plugin manager to `vim/pack/minpac/opt/minpac`
-8. `create_sys_links()` - Create symlinks: `~/dotfiles/vim → ~/.vim`, `vim/vimrc → ~/.vimrc`, etc.
-9. `export_dot_files()` - Append `export DOT_FILES=~/dotfiles` to `~/.bashrc`/`~/.zshrc`
+4. `backup_all()` - Create timestamped backup in `backup/YYYYMMDD_HHMMSS/` (symlinks are saved as symlinks)
+5. `create_user_vim()` - Generate `vim/user.vim` with user variables
+6. `create_user_git()` - Regenerate `git/gitconfig` (keeps existing name/email/editor with `--skip-user`)
+7. `link_user_git()` - Link `~/.gitconfig`, or update a user's own `~/.gitconfig` in place via `git config`
+8. `create_folders()` - Ensure `~/.config/nvim/`, `~/.ssh/controlmasters/` exist
+9. `configure_ssh_multiplexing()` - Prepend missing ControlMaster/ControlPath/ControlPersist to `~/.ssh/config`
+10. `install_minpac()` - Clone minpac plugin manager to `vim/pack/minpac/opt/minpac`
+11. `create_sys_links()` - Create symlinks: `~/dotfiles/vim → ~/.vim`, `vim/vimrc → ~/.vimrc`, etc.
+12. `export_dot_files()` - Add `export DOT_FILES=<script dir>` to `~/.bashrc`/`~/.zshrc`
 
 ### Critical Symlinks Created
 ```
 ~/dotfiles/vim → ~/.vim
 ~/dotfiles/vim/vimrc → ~/.vimrc
 ~/dotfiles/tmux/tmux.conf → ~/.tmux.conf
-~/dotfiles/git/gitconfig → ~/.gitconfig
+~/dotfiles/git/gitconfig → ~/.gitconfig   (only if ~/.gitconfig is not the user's own file)
 ~/dotfiles/nvim/init.vim → ~/.config/nvim/init.vim
 ```
 
@@ -35,30 +42,30 @@ This is a cross-platform dotfiles management system for Linux and macOS, written
 ### Testing/Running Setup
 ```bash
 # Full install (asks for user info)
-python3 DotSetup.py --install
+./DotSetup --install
 
 # Quick install (skips user prompts, preserves existing configs)
-python3 DotSetup.py --skip-user
+./DotSetup --skip-user
 
 # System status (check installed versions)
-python3 DotSetup.py --status
+./DotSetup --status
 
 # Create backup without changes
-python3 DotSetup.py --backup
+./DotSetup --backup
 
 # List backups
-python3 DotSetup.py --backup-list
+./DotSetup --backup-list
 
-# Restore from most recent backup
-python3 DotSetup.py --restore
+# Restore (auto-restores if only one backup exists, otherwise lists them)
+./DotSetup --restore
 
 # Restore from specific backup (by index from --backup-list)
-python3 DotSetup.py --restore 2
+./DotSetup --restore 2
 ```
 
 ### Shell Installation (Simplified)
 ```bash
-./install.sh  # Wrapper that runs DotSetup.py --skip-user
+./install.sh  # Shortcut for ./DotSetup --skip-user
 ```
 
 ## Project-Specific Conventions
@@ -171,17 +178,17 @@ Modify `SETTINGS["recommended"]` dict at top of DotSetup.py:
 ### Safe Testing Pattern
 ```bash
 # 1. Create backup first
-python3 DotSetup.py --backup
+./DotSetup --backup
 
 # 2. Test changes
-python3 DotSetup.py --skip-user
+./DotSetup --skip-user
 
 # 3. If broken, restore
-python3 DotSetup.py --restore
+./DotSetup --restore
 ```
 
 ### Version Compatibility
-- **Python**: Requires 3.8+ (uses modern dict type hints `dict[str, Any]`)
+- **Python**: Requires 3.8+ (`from __future__ import annotations` keeps newer type-hint syntax working on 3.8/3.9)
 - **Vim**: Supports 7.4+, recommends 8.0+
 - **Neovim**: Supports 0.2.0+, recommends 0.7.0+
 - **Tmux**: Handles 2.9+ and 3.0+ (different theme syntax)

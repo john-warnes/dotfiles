@@ -14,27 +14,35 @@ Personal configuration files for Linux and macOS development environments.
 
 ### Prerequisites
 
-- Python 3.8+
+- Python 3.8+ with the `venv` module (Debian/Ubuntu: `sudo apt install python3-venv`), or [uv](https://docs.astral.sh/uv/)
 - Git
 - Vim 8.0+ or Neovim 0.2.0+
 - Tmux 3.0+ (recommended)
 
 ### Installation
 
-Clone the repository and install Python dependencies:
+Clone the repository and run the installer:
 
 ```bash
 git clone <your-repo-url> ~/dotfiles
 cd ~/dotfiles
-pip3 install -r requirements.txt
 ./install.sh
 ```
+
+`install.sh` creates a private virtualenv in `.venv/` and installs `requirements.txt`
+into it, so nothing is installed into the system Python. It recreates the venv
+automatically if the system Python is upgraded.
 
 Or with custom user information:
 
 ```bash
-python3 DotSetup.py --install
+./DotSetup --install
 ```
+
+`DotSetup` is the wrapper for running `DotSetup.py`: it checks/creates the venv,
+activates it, and passes every argument through (`./DotSetup --status`,
+`--backup`, `--backup-list`, `--restore N`, ...). `install.sh` just calls
+`DotSetup --skip-user`.
 
 ### Post-Installation
 
@@ -47,7 +55,8 @@ python3 DotSetup.py --install
 ```
 dotfiles/
 ├── DotSetup.py           # Main installation script
-├── install.sh            # Quick install wrapper
+├── DotSetup              # Runs DotSetup.py in its own venv (args passed through)
+├── install.sh            # Quick install: DotSetup --skip-user
 ├── git/
 │   └── gitconfig         # Git configuration
 ├── nvim/
@@ -320,7 +329,7 @@ To reinstall on the same machine:
 
 ```bash
 cd ~/dotfiles
-python3 DotSetup.py --skip-user
+./install.sh            # same as DotSetup.py --skip-user
 ```
 
 ## Contributing
