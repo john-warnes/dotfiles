@@ -2,7 +2,7 @@
 
 Automated tests for DotSetup and the configuration it installs: backup and
 restore, install, `--status`, the venv wrapper, Vim, Neovim, tmux, bash, zsh,
-ssh, git and the gpg lock/unlock scripts.
+ssh, git and the utility scripts in `scripts/`.
 
 **The tests never touch your real home or this checkout.** Each test runs with a
 temporary `HOME` and its own copy of the repository (only the files git would
@@ -72,6 +72,7 @@ alpine:latest      PASS    95s  OK
 | `test_tmux.py` | config loads on this tmux version, key bindings, Vim-aware navigation, theme, true color |
 | `test_shell.py` | interactive bash and zsh after install: user info, aliases, PATH, git prompt, nested shells, zsh completion |
 | `test_tools.py` | ssh options (`ssh -G`), git config and aliases, `scripts/lock.sh` / `unlock.sh` round trip |
+| `test_scripts.py` | the other scripts in `scripts/`; the two that create Linux users only run in the Docker containers (`DOT_TEST_SYSTEM=1` as root) |
 | `helpers.py` | `Sandbox` (temporary HOME + repository copy) and base test classes |
 
 ## Writing tests
