@@ -5,6 +5,51 @@ All notable changes to the DotSetup project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.6.0] - 2026-12-16
+
+### Added
+- README: a description of every script in `scripts/`
+- `tests/test_scripts.py`: tests for the scripts (user creation only in containers)
+- `clean_dups.sh -n` (dry run); `create_sh_user.sh --no-sudo`; `RandomMAC_OSX.sh [interface]`
+- `.gitignore`: Python bytecode caches (`__pycache__/`, `*.py[cod]`)
+
+### Fixed
+- `clean_dups.sh`: deleted the real file and kept the symlink when a file had a symlink
+  to it; failed on macOS (bash 3.2, no `sha256sum`); compared empty files; broke on file
+  names starting with `-`
+- `create_sh_user.sh -f`: reset an existing user's password and replaced their
+  `authorized_keys`; it now only adds the key. A failed `adduser` no longer continues.
+  Works on Fedora/Arch (`useradd`, `wheel` group)
+- `CreateUsersLinux.sh`: list mode gave every user the same password and never showed
+  it; gave sudo when `sudo` was the last group; created a user named after you if you
+  had only one group; failed outside `scripts/` (colors.sh path); blank lines and
+  comments were treated as user names
+- `recurse.sh`: skipped the current directory; quoted wildcards ran each word as a
+  separate command; arguments with spaces were split; directory names with spaces
+- `parallel_commands`: Ctrl+C stopped nothing (the trap was set with an empty PID list
+  and background commands ignore SIGINT); the exit status ignored failures
+- `git-stats`: counted deletions as insertions in commits without insertions
+- `ExportEnv.sh`: did nothing when executed (now explains it must be sourced); `-h`
+  closed the shell when sourced; skipped the last line without a newline; kept quotes
+  and comments in values; leaked variables; did not work in zsh or on macOS
+- `colors.sh`: unset the color variables without a terminal, so `set -u` scripts
+  crashed; printed its banner whenever the sourcing script had arguments
+- `24-bit-color.sh`: four of its eight gradients were empty (`seq 255 128`)
+- `ssmontage.sh`: an option without a value looped forever; file names with spaces;
+  help showed the wrong crop default; ImageMagick 7 (`magick montage`)
+- `adb_ss.sh`/`adb_tool.sh`: only found adb in `~/Android/Sdk` (now PATH,
+  `$ANDROID_HOME`, macOS SDK folder); a failed screenshot left an empty file; `-s`
+  without a serial; arguments to logcat/shell were split; no help without arguments.
+  Screenshot names no longer contain `:` and work with macOS `date`
+- `showColors.sh`: division by zero for `0`, terminal left colored afterwards
+- `RandomMAC_OSX.sh`: could generate a multicast (invalid) MAC; no shebang
+- `manhtml.sh`: never opened anything outside `scripts/` (ran `./detectOS.sh` in a
+  subshell); no usage message
+- `open_ports.sh`: table header did not match its columns; macOS (no `ss`) now shows the
+  `lsof` part
+- `lock.sh`: archive names on macOS (no `date +%N`); `unlock.sh`: error message named a
+  command that does not exist
+
 ## [4.5.0] - 2026-12-16
 
 ### Added

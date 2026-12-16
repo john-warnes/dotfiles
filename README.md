@@ -257,26 +257,74 @@ Pre-configured with:
 
 ## Scripts
 
-Utility scripts located in `scripts/`:
+Utility scripts in `scripts/`. `shell/autorun.sh` adds the folder to your `PATH`, so
+they can be run by name from anywhere. Run any of them with `-h` for its options.
 
-- **git-stats**: Generate detailed git statistics by author/committer
-- **parallel_commands**: Execute commands in parallel with progress tracking
-- **24-bit-color.sh**: Test terminal true color support
-- **detectOS.sh**: Detect operating system and export OS variable
-- **lock.sh / unlock.sh**: Encrypt / decrypt the `secure/` directory
-- **manhtml.sh**: Look up HTML tags like man pages
+### Files and Git
 
-Usage examples:
+| Script | What it does |
+|--------|--------------|
+| `git-stats [days] [author]` | Lines added, deleted and changed by an author (default: your `user.name`) or committer (`-c`) in the current repository over the last N days (default 30) |
+| `clean_dups.sh [dir]` | Finds files with identical content in one directory (not sub directories) and deletes the newer copies, keeping the oldest. Skips symlinks, empty and hidden files. `-n` shows what would be deleted; `--md5`/`--sha1`/`--sha512` pick the hash (default sha256) |
+| `recurse.sh <command>` | Runs a command in the current directory and every sub directory (hidden ones skipped). Quote wildcards so they expand in each directory: `recurse.sh ls '*.txt'` |
+| `parallel_commands "cmd1" "cmd2" ...` | Runs the commands at the same time and waits for all of them. Ctrl+C stops every command; the exit status is 1 if any failed |
+| `lock.sh [passphrase]` | Packs the `secure/` directory (`$DOT_FILES/secure`, or `-d dir`) into a `.tar.xz`, encrypts it with gpg (AES256; `--cipher`), shreds the plain archive and older encrypted copies. `--push` commits and pushes it |
+| `unlock.sh [passphrase]` | Decrypts and unpacks the newest encrypted archive in `secure/`. `--pull` first resets and pulls the secure repository (discards local changes there) |
+
+### Environment and Shell
+
+| Script | What it does |
+|--------|--------------|
+| `ExportEnv.sh <file.env>...` | Exports the `KEY=value` lines of `.env` files into the current shell. Must be **sourced**: `source ExportEnv.sh .env` (bash or zsh). Handles quotes, comments, `export` prefixes and Windows line endings |
+| `detectOS.sh` | Sets `$OS` (`LINUX`, `OSX`, `BSD`, ...) and prints the OS and distribution. Sourced by `shell/autorun.sh` and other scripts |
+| `colors.sh` | Defines color variables (`$RED`, `$BOLD`, `$RESET`, ...) for scripts that source it: escape codes when writing to a terminal with `CLICOLOR=1`, otherwise empty strings |
+
+### Terminal Colors
+
+| Script | What it does |
+|--------|--------------|
+| `24-bit-color.sh` | Draws 24-bit (true color) gradients using the `:`-separated escape codes |
+| `24-bit-color_2.sh` | The same with the `;`-separated codes most terminals support. Smooth gradients mean true color works (also inside tmux) |
+| `showColors.sh [columns]` | Prints the 256 terminal colors with their tmux names (`colour0`-`colour255`) for theme editing |
+
+### System Administration (Linux)
+
+| Script | What it does |
+|--------|--------------|
+| `open_ports.sh` | Lists listening TCP/UDP ports with the program and PID behind each (`ss`, plus `lsof` if installed; on macOS only the `lsof` part). Run with `sudo` to see every process |
+| `create_sh_user.sh <user> '<full name>' '<ssh public key>'` | Creates a user for SSH key login with a random password (saved in the user's `~/password.txt`) or `-p` to type one, and adds them to `sudo` (`wheel` on Fedora/Arch; `--no-sudo` to skip). `-f` adds the key to an existing user without changing their password |
+| `CreateUsersLinux.sh [user]` | Creates one user with your supplementary groups (including sudo), or, without an argument, every user in `CreateUsersLinux.list` in the current directory (without sudo/adm/wheel). Each gets a random password, printed once, to change at first login |
+| `CreateUsersLinux.list` | Example user list for `CreateUsersLinux.sh` (one name per line, `#` comments) |
+
+### macOS
+
+| Script | What it does |
+|--------|--------------|
+| `RandomMAC_OSX.sh [interface]` | Gives a network interface (default `en0`) a random, valid MAC address until the next reboot. Wi-Fi must be on but not connected |
+
+### Android and Web
+
+| Script | What it does |
+|--------|--------------|
+| `adb_ss.sh` | Saves a screenshot of a connected Android device as `screenshot_<time>.png` in the current directory; `-c` keeps taking them every 0.1 s until Ctrl+C, `-s serial` picks the device |
+| `adb_tool.sh` | adb shortcuts: `-c <ip>` switch a USB-connected device to Wi-Fi debugging and connect, `-d` disconnect, `-l` logcat, `-s` shell |
+| `ssmontage.sh [files]` | Crops and tiles screenshots (default `screenshots/*.png`) into one `ssmontage.png` with ImageMagick |
+| `manhtml.sh <tag>` | Opens the w3schools reference page for an HTML tag, e.g. `manhtml.sh div` |
+
+The adb scripts find `adb` on your `PATH`, in `$ANDROID_HOME`, or in the default Android
+Studio SDK folder (`~/Android/Sdk` on Linux, `~/Library/Android/sdk` on macOS); set
+`ADB=/path/to/adb` to choose one. `scripts/old/` (git-ignored) holds retired scripts.
+
+### Examples
 
 ```bash
-# Git statistics for last 30 days
-git-stats
-
-# Git statistics for specific author
+git-stats                                  # your stats for the last 30 days
 git-stats --author "John" --days 60
-
-# Run multiple commands in parallel
+clean_dups.sh -n ~/Downloads               # preview, then run without -n
+recurse.sh git status --short              # in every sub directory
 parallel_commands "make build" "npm test" "docker build ."
+source ExportEnv.sh .env
+sudo "$DOT_FILES/scripts/open_ports.sh"   # full path: sudo resets PATH
 ```
 
 ## Customization
@@ -468,7 +516,7 @@ tests/docker/run.sh        # the same in Ubuntu 18.04-24.04, Debian, Fedora, Arc
 ```
 
 Covers backup/restore, install, `--status`, the venv wrapper, Vim, Neovim, tmux, bash,
-zsh, ssh, git and the lock/unlock scripts. Missing tools are skipped. See
+zsh, ssh, git and the scripts in `scripts/`. Missing tools are skipped. See
 [tests/README.md](tests/README.md), also for running it on macOS.
 
 ### Clean Installation

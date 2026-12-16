@@ -175,6 +175,11 @@ if SYSTEM.os_kind == "Darwin":
 - `tests/docker/run.sh [images] [-j N] [--offline] [-- test args]`: same suite in containers with each distro's packages (`tests/docker/provision.sh`); logs in `tests/docker/logs/`
 - Tests must run on Python 3.8 and macOS (bash 3.2, BSD tools): no `readlink -f`, no GNU-only flags in test shell snippets
 
+### Scripts (`scripts/`)
+- On `PATH` via `shell/autorun.sh`; every script is described in the README "Scripts" tables: keep them in sync when adding or changing one, and add a test in `tests/test_scripts.py`
+- Must run on Linux and macOS where it makes sense: bash 3.2 (no `declare -A`, no `${x,,}`), BSD tools (no `date +%N`, `sha256sum`, `readlink -f`, `sed -i` without a suffix); use arrays, not `eval set --` on joined strings; check that an option's value exists before `shift 2` (a failed shift loops forever)
+- Scripts that create users or change the system are tested only in containers (`DOT_TEST_SYSTEM=1`)
+
 ### Modifying System Detection
 Edit `collect_system_data()` function to:
 - Detect new tools: Add version check similar to existing patterns
