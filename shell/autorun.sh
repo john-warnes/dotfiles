@@ -20,10 +20,29 @@ Colors() {
 # } ===
 
 # ============================================================================
+# Detect the running shell {
+# ============================================================================
+# Use the running shell, not $SHELL: $SHELL is the login shell, so it is wrong
+# when e.g. bash is started from zsh (the macOS default) or vice versa.
+DetectShell() {
+    if [ -n "$ZSH_VERSION" ]; then
+        DOT_SHELL=zsh
+    elif [ -n "$BASH_VERSION" ]; then
+        DOT_SHELL=bash
+    else
+        DOT_SHELL=sh
+    fi
+}
+# } ===
+
+# ============================================================================
 # Check if this has already been run {
 # ============================================================================
+# The guard is a NON-exported variable: aliases, functions, prompt and shell
+# options are not inherited by child shells (new tmux panes, nested shells),
+# so each shell must run the setup once. An exported guard skipped them all.
 RunCheck() {
-    if [[ $DOT_FILES_AUTO == 1 ]]; then
+    if [[ $_DOT_FILES_LOADED == 1 ]]; then
         echo 1
     else
         echo 0
@@ -79,7 +98,10 @@ SSHConfiguration() {
 # ============================================================================
 ScriptsPath() {
     if [[ -d $DOT_FILES/scripts ]]; then
-        export PATH="$PATH:$DOT_FILES/scripts"
+        case ":$PATH:" in
+            *":$DOT_FILES/scripts:"*) ;;
+            *) export PATH="$PATH:$DOT_FILES/scripts" ;;
+        esac
         printf "${RESET}${GREEN}Scripts Path$RESET|"
     else
         printf "${RESET}${YELLOW}!! Scripts Path !!$RESET "
@@ -108,6 +130,19 @@ PersonalAliases() {
 # } ===
 
 # ============================================================================
+# User Information {
+# ============================================================================
+# $DOT_FILES/user.env is written by DotSetup.py (--install). Export it so any
+# script or program can use DOT_USER_NAME, DOT_USER_EMAIL, etc.
+UserInfo() {
+    if [[ -f $DOT_FILES/user.env ]]; then
+        . "$DOT_FILES/user.env"
+        export DOT_USER_NAME DOT_USER_USER DOT_USER_COMPANY DOT_USER_EMAIL DOT_USER_EDITOR
+    fi
+}
+# } ===
+
+# ============================================================================
 # Set Cursor {
 # ============================================================================
 SetCursor() {
@@ -119,42 +154,39 @@ SetCursor() {
 # } ===
 
 # ============================================================================
-# Bash Completion (Linux + OSX) {
+# Completion (bash: Linux + OSX, zsh: everywhere) {
 # ============================================================================
-BashCompletion() {
-
-    # Linux
-    if [[ $OS == 'LINUX' ]] && ([[ $SHELL == */bash ]] || [[ $SHELL == */ash ]]); then
-
-        # enable programmable completion features (you don't need to enable
-        # this, if it's already enabled in /etc/bash.bashrc and /etc/profile
-        # sources /etc/bash.bashrc).
-        if ! shopt -oq posix; then
-            if [ -f /usr/share/bash-completion/bash_completion ]; then
-                . /usr/share/bash-completion/bash_completion
-                printf "${RESET}${GREEN}Bash Complete$RESET|"
-            elif [ -f /etc/bash_completion ]; then
-                . /etc/bash_completion
-                printf "${RESET}${GREEN}Bash Complete$RESET|"
-            else
-                printf "${RESET}${YELLOW}!! Bash Completion !!$RESET "
+Completion() {
+    if [[ $DOT_SHELL == zsh ]]; then
+        # macOS ships zsh without completion enabled; skip if a framework
+        # (oh-my-zsh, prezto, ...) already ran compinit.
+        if (( ! ${+functions[compdef]} )); then
+            if command -v brew &>/dev/null; then
+                fpath=("$(brew --prefix)/share/zsh/site-functions" $fpath)
             fi
-        else
-            printf "${RESET}${YELLOW}!! Bash Completion !!$RESET "
+            autoload -Uz compinit && compinit -i
         fi
+        printf "${RESET}${GREEN}Zsh Complete$RESET|"
         return
     fi
 
-    # OSX
-    if [[ $OS == 'OSX' ]] && [[ $SHELL == */bash ]]; then
-        if command -v brew &>/dev/null && [[ -f "$(brew --prefix)/etc/bash_completion" ]]; then
-            source "$(brew --prefix)/etc/bash_completion"
+    [[ $DOT_SHELL == bash ]] || return
+    shopt -oq posix && return
+
+    local f
+    for f in /usr/share/bash-completion/bash_completion \
+             /etc/bash_completion \
+             "${HOMEBREW_PREFIX:-/opt/homebrew}/etc/profile.d/bash_completion.sh" \
+             /usr/local/etc/profile.d/bash_completion.sh \
+             "${HOMEBREW_PREFIX:-/opt/homebrew}/etc/bash_completion" \
+             /usr/local/etc/bash_completion; do
+        if [ -f "$f" ]; then
+            . "$f"
             printf "${RESET}${GREEN}Bash Complete$RESET|"
-        else
-            printf "${RESET}${YELLOW}!! Bash Completion !!$RESET "
+            return
         fi
-        return
-    fi
+    done
+    printf "${RESET}${YELLOW}!! Bash Completion !!$RESET "
 }
 #} ===
 
@@ -197,38 +229,54 @@ shortpwd() {
     printf $'\001\033[90m\002%s...\001\033[01;34m\002/%s' "$prefix" "$trimmed"
 }
 
+# Find git's prompt script: distro packages, Apple Command Line Tools / Xcode,
+# and Homebrew git
+FindGitPrompt() {
+    local f
+    for f in /usr/lib/git-core/git-sh-prompt \
+             /usr/share/git-core/contrib/completion/git-prompt.sh \
+             /usr/share/git/completion/git-prompt.sh \
+             /etc/bash_completion.d/git-prompt \
+             /Library/Developer/CommandLineTools/usr/share/git-core/git-prompt.sh \
+             /Applications/Xcode.app/Contents/Developer/usr/share/git-core/git-prompt.sh \
+             "${HOMEBREW_PREFIX:-/opt/homebrew}/etc/bash_completion.d/git-prompt.sh" \
+             /usr/local/etc/bash_completion.d/git-prompt.sh; do
+        if [ -f "$f" ]; then
+            echo "$f"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# zsh prompt: [venv] user@host:path (branch)%
+_dot_zsh_prompt() {
+    __git_ps1 "$(checkvenv)%F{green}%B%n@%m%b%f:%F{blue}%B%30<...<%~%<<%b%f" "%f%# "
+}
+
 GitPrompt() {
-
-    if [[ $SHELL == */bash || $SHELL == */zsh || $SHELL == */ash ]]; then
-        # ash = https://en.wikipedia.org/wiki/Almquist_shell
-
-        if [[ -f /usr/lib/git-core/git-sh-prompt ]]; then
-            source /usr/lib/git-core/git-sh-prompt
-        elif [[ -f /usr/share/git-core/contrib/completion/git-prompt.sh ]]; then
-            source /usr/share/git-core/contrib/completion/git-prompt.sh
-        else
-            printf "${RESET}${YELLOW}!! git-prompt not found !!$RESET|"
-            return
-        fi
-
-        # Bash
-        if [[ $SHELL == */bash || $SHELL == */ash ]]; then
-            export GIT_PS1_SHOWCOLORHINTS=1
-            PROMPT_COMMAND='__git_ps1 "$(checkvenv)${debian_chroot:+($debian_chroot)}\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]$(shortpwd)\\[\033[00m\]" "\\[\033[00m\]\$ "' # virtual env on pre line if using one
-            printf "${RESET}${GREEN}Git Prompt$RESET|"
-            builtin return
-        fi
-
-        # Zsh
-        if [[ $SHELL == */zsh ]]; then
-            precmd() {
-                __git_ps1 "%n" ":%~$ " "|%s"
-            }
-            printf "${RESET}${GREEN}Git Prompt$RESET|"
-            builtin return
-        fi
+    if [[ $DOT_SHELL != bash && $DOT_SHELL != zsh ]]; then
         printf "${RESET}${YELLOW}!! Unknown shell: skip git-prompt !!$RESET|"
+        return
     fi
+
+    local git_prompt
+    if ! git_prompt=$(FindGitPrompt); then
+        printf "${RESET}${YELLOW}!! git-prompt not found !!$RESET|"
+        return
+    fi
+    source "$git_prompt"
+    export GIT_PS1_SHOWCOLORHINTS=1
+
+    if [[ $DOT_SHELL == bash ]]; then
+        PROMPT_COMMAND='__git_ps1 "$(checkvenv)${debian_chroot:+($debian_chroot)}\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]$(shortpwd)\\[\033[00m\]" "\\[\033[00m\]\$ "' # virtual env on pre line if using one
+    else
+        # Use a precmd hook rather than defining precmd(), which would replace
+        # hooks from other tools (VS Code, frameworks)
+        autoload -Uz add-zsh-hook
+        add-zsh-hook precmd _dot_zsh_prompt
+    fi
+    printf "${RESET}${GREEN}Git Prompt$RESET|"
 }
 #} ===
 
@@ -236,11 +284,12 @@ GitPrompt() {
 # flutter completion {
 # ============================================================================
 FlutterBashCompletion() {
+    # The generated script is bash completion; `source <(...)` silently does
+    # nothing in bash 3.2 (macOS), so use eval
+    [[ $DOT_SHELL == bash ]] || return
     if command -v flutter &>/dev/null; then
-        source <(flutter bash-completion 2>/dev/null)
+        eval "$(flutter bash-completion 2>/dev/null)"
         printf "${RESET}${GREEN}Flutter Completion$RESET|"
-    else
-        printf "${RESET}${YELLOW}!! Flutter Completion !!$RESET|"
     fi
 }
 #} ===
@@ -249,7 +298,7 @@ FlutterBashCompletion() {
 # History Configuration {
 # ============================================================================
 HistoryConfig() {
-    if [[ $SHELL == */bash || $SHELL == */ash ]]; then
+    if [[ $DOT_SHELL == bash ]]; then
         export HISTSIZE=200000
         export HISTFILESIZE=1000000
 
@@ -259,7 +308,7 @@ HistoryConfig() {
         # Append new commands to history file on every prompt (no cross-session sync)
         PROMPT_COMMAND="history -a${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
 
-    elif [[ $SHELL == */zsh ]]; then
+    elif [[ $DOT_SHELL == zsh ]]; then
         export HISTSIZE=200000
         export SAVEHIST=200000
         export HISTFILE="$HOME/.zsh_history"
@@ -321,10 +370,12 @@ main() {
     fi
 
     Colors
+    DetectShell
     DetectOS
 
     HAS_RUN=$(RunCheck)
-    export DOT_FILES_AUTO=1
+    _DOT_FILES_LOADED=1     # per shell, intentionally not exported
+    export DOT_FILES_AUTO=1 # "dotfiles are installed" marker for other tools
 
     if [[ $# -gt 0 ]]; then
         echo "auto run exec from: $1"
@@ -342,13 +393,14 @@ main() {
         if [[ -f $DOT_FILES/scripts/colors.sh ]]; then
             printf "${RESET}${GREEN}Colors$RESET|"
         fi
+        UserInfo
         ShellAliases
         PersonalAliases
         ScriptsPath
 
         if [[ -z "$VSCODE_SHELL_INTEGRATION" && "$TERM_PROGRAM" != "vscode" ]]; then
             # SetCursor
-            BashCompletion
+            Completion
             FlutterBashCompletion
             GitPrompt
         fi

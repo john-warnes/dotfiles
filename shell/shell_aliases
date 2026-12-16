@@ -39,14 +39,16 @@ alias vimno='vim -u NONE'
 alias nvimno='nvim -u NONE'
 
 
-alias jvim='vim -p ~/.vimrc ~/.vim/bundle/jvim/plugin/jvim.vim'
-alias jnvim='nvim -p ~/.vimrc ~/.vim/bundle/jvim/plugin/jvim.vim'
+alias jvim='vim -p ~/.vimrc ~/.vim/pack/minpac/start/jvim/plugin/jvim.vim'
+alias jnvim='nvim -p ~/.vimrc ~/.vim/pack/minpac/start/jvim/plugin/jvim.vim'
 
 #Colorize GCC output
 export GCC_COLORS='error=01;31:warning=01;35:note=01;36:caret=01;32:locus=01:quote=01'
 
-# Convenience alias for mounted volumes (Linux GNOME/KDE)
-if [[ -d "/run/user/$UID/gvfs" ]]; then
+# Convenience alias for mounted volumes (Linux GNOME/KDE, macOS)
+if [[ $OS == 'OSX' ]]; then
+    alias cdmount='cd /Volumes'
+elif [[ -d "/run/user/$UID/gvfs" ]]; then
     alias cdmount='cd "/run/user/$UID/gvfs"'
 elif [[ -d "$XDG_RUNTIME_DIR/gvfs" ]]; then
     alias cdmount='cd "$XDG_RUNTIME_DIR/gvfs"'
