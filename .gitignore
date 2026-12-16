@@ -15,9 +15,15 @@ secure
 # local backups
 backup
 
+# Python bytecode caches (DotSetup.py, tests/)
+__pycache__/
+*.py[cod]
+
 # Python virtualenvs (./DotSetup creates .venv for DotSetup.py)
 venv
 .venv
 
 # Old scripts
 scripts/old
+# Test logs (tests/docker/run.sh)
+tests/docker/logs/
