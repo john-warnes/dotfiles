@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `showColors.sh` renamed to `showPalette.sh`; fills the terminal width (as many
   entries per line as fit) unless a column count is given
 - `create_sh_user.sh` renamed to `create_ssh_user.sh`
+- `open_ports.sh` shows full details only for network-accessible ports by default and
+  lists local-only ports (`127.x`, `::1`, loopback) compactly after them; `--all`,
+  `--local` and `--net` choose the details. One table, one row per program and port
+  with its addresses merged (replaces the separate ss, lsof and summary tables)
+
+### Fixed
+- `open_ports.sh` with `lsof` (macOS) never listed UDP ports: lsof drops UDP sockets
+  when `-sTCP:LISTEN` is in the same run
 
 ### Removed
 - `24-bit-color_2.sh`: merged into `24-bit-color.sh`

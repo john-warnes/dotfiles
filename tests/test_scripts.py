@@ -217,10 +217,88 @@ class SmallScriptsTest(ScriptTestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(len(list(shots.glob("screenshot_*.png"))), 1, "no empty file for a failed screenshot")
 
-    @require("ss")
-    def test_open_ports_header_matches_columns(self):
-        out = self.script("open_ports.sh").out
-        self.assertRegex(out, r"PROTO\s+LOCAL ADDRESS\s+PID\s+PROGRAM")
+
+
+class OpenPortsTest(ScriptTestCase):
+    """open_ports.sh with canned ss / lsof output: the same result on every machine."""
+
+    SS_OUTPUT = """\
+Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+udp   UNCONN 0      0      127.0.0.53%lo:53         0.0.0.0:*     users:(("systemd-resolve",pid=500,fd=13))
+udp   UNCONN 0      0      0.0.0.0:5353             0.0.0.0:*     users:(("avahi-daemon",pid=600,fd=12))
+udp   UNCONN 0      0      [::]:5353                [::]:*        users:(("avahi-daemon",pid=600,fd=13))
+tcp   LISTEN 0      128    0.0.0.0:22               0.0.0.0:*     users:(("sshd",pid=700,fd=3))
+tcp   LISTEN 0      128    [::]:22                  [::]:*        users:(("sshd",pid=700,fd=4))
+tcp   LISTEN 0      5      [::1]:631                [::]:*        users:(("cupsd",pid=800,fd=7))
+tcp   LISTEN 0      5      127.0.0.1:631            0.0.0.0:*     users:(("cupsd",pid=800,fd=8))
+tcp   LISTEN 0      511    *:8080                   *:*
+tcp   LISTEN 0      10     192.168.1.5:9000         0.0.0.0:*     users:(("web",pid=900,fd=5))
+"""
+    # lsof -F pcPn: macOS-style addresses; the second run is the UDP one
+    LSOF_TCP = "p100\ncsshd\nPTCP\nn*:22\nPTCP\nn[::1]:631\np200\ncadb\nPTCP\nn127.0.0.1:5037\n"
+    LSOF_UDP = "p300\ncmDNSResponder\nPUDP\nn*:5353\nPUDP\nn127.0.0.1:5000->127.0.0.1:6000\n"
+
+    def fake(self, name: str, script: str) -> str:
+        path = self.sb.root / "bin" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("#!/bin/sh\n" + script)
+        path.chmod(0o755)
+        return f"{path.parent}:{os.environ['PATH']}"
+
+    def run_ports(self, *args, **env):
+        out = self.sb.root / "ss.txt"
+        out.write_text(self.SS_OUTPUT)
+        path = self.fake("ss", f'cat "{out}"\n')
+        proc = self.script("open_ports.sh", *args, **{"PATH": path, "COLUMNS": "200", **env})
+        self.assertOk(proc)
+        return proc.out
+
+    @staticmethod
+    def ports(out: str, section: str) -> list:
+        """'PORT/PROTO' of the table rows under the section heading."""
+        block = out.split(f"---- {section}")[1].split("\n\n")[0]
+        return [f"{m[1]}/{m[0].lower()}" for m in re.findall(r"^(TCP|UDP)\s+(\d+)", block, re.M)]
+
+    def test_default_details_network_ports_and_lists_local_ones_compactly(self):
+        out = self.run_ports()
+        self.assertEqual(self.ports(out, "Network accessible"), ["22/tcp", "5353/udp", "8080/tcp", "9000/tcp"])
+        self.assertRegex(out, r"TCP\s+22\s+sshd\s+700\s+all IPv4, all IPv6")
+        self.assertRegex(out, r"TCP\s+8080\s+-\s+-\s+all\n")
+        compact = out.split("---- Local only")[1]
+        self.assertIn("53/udp systemd-resolve", compact)
+        self.assertIn("631/tcp cupsd", compact)
+        self.assertEqual(compact.count("631/tcp"), 1, "IPv4 and IPv6 of one port listed once")
+        self.assertNotRegex(compact, r"^TCP", "local ports are not in a table by default")
+        self.assertIn("--all", out)
+        self.assertIn("--local", out)
+        self.assertIn("--net", out)
+
+    def test_all_local_and_net(self):
+        out = self.run_ports("--all")
+        self.assertEqual(self.ports(out, "Network accessible"), ["22/tcp", "5353/udp", "8080/tcp", "9000/tcp"])
+        self.assertEqual(self.ports(out, "Local only"), ["53/udp", "631/tcp"])
+        self.assertRegex(out, r"TCP\s+631\s+cupsd\s+800\s+::1, 127\.0\.0\.1")
+        out = self.run_ports("--local")
+        self.assertNotIn("Network accessible", out)
+        self.assertEqual(self.ports(out, "Local only"), ["53/udp", "631/tcp"])
+        out = self.run_ports("--net")
+        self.assertNotIn("Local only", out)
+        self.assertNotEqual(self.script("open_ports.sh", "--bogus").returncode, 0)
+
+    def test_lsof_backend_for_macos(self):
+        path = self.fake("lsof", f'case "$*" in *UDP*) printf "{self.LSOF_UDP}";; *) printf "{self.LSOF_TCP}";; esac\n')
+        proc = self.script("open_ports.sh", "--all", PATH=path, SS="none", COLUMNS="200")
+        self.assertOk(proc)
+        self.assertEqual(self.ports(proc.out, "Network accessible"), ["22/tcp", "5353/udp"], "UDP is listed too")
+        self.assertEqual(self.ports(proc.out, "Local only"), ["631/tcp", "5037/tcp"],
+                         "connected UDP sockets are not listening ports")
+
+    def test_long_address_lists_wrap(self):
+        self.SS_OUTPUT += "".join(f"udp UNCONN 0 0 10.0.0.{i}:3702 0.0.0.0:* users:((\"wsdd\",pid=42,fd={i}))\n"
+                                  for i in range(1, 30))
+        out = self.run_ports("--net", COLUMNS="80")
+        self.assertLessEqual(max(map(len, out.splitlines())), 80)
+        self.assertIn("10.0.0.29", out)
 
 
 @unittest.skipUnless(SYSTEM_TESTS, "creates Linux users: only in containers (DOT_TEST_SYSTEM=1, root)")
